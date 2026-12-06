@@ -37,8 +37,8 @@ values file.
 
 | Cluster mode | Values file | Node provisioning |
 |---|---|---|
-| GKE Standard | `gcp-standard.values.yaml` | The chart renders a GKE `ComputeClass` per GPU tier and GKE auto-creates matching node pools on demand. Requires GKE `1.33.3-gke.1136000` or later. |
-| GKE Autopilot | `gcp-autopilot.values.yaml` | Google-managed nodes, selected through Autopilot's own compute classes and accelerator labels. |
+| GKE Standard | `gcp-standard.values.yaml` | The chart renders a GKE `ComputeClass` per GPU tier and GKE auto-creates matching nodes on demand. Training and evaluation try flex-start nodes first, then on demand, on Google-managed (Autopilot mode) nodes. Requires GKE `1.34.1-gke.1829001` or later, a VPC-native cluster with Shielded GKE Nodes, at least one node pool without taints, and GKE Dataplane V2 if you use NetworkPolicies. Without these, set `global.computeClasses.autopilot: false` (GKE `1.33.3-gke.1136000` or later then suffices). |
+| GKE Autopilot | `gcp-autopilot.values.yaml` | Google-managed nodes, selected through Autopilot's own compute classes and accelerator labels. Training and evaluation Jobs use a `ComputeClass` per GPU tier that tries flex-start nodes first, then on demand. Requires GKE `1.33.0-gke.1712000` or later. |
 
 !!! warning "The chart cannot detect which mode your cluster runs in"
 
@@ -247,11 +247,15 @@ lifecycle_rules = [
 Access is granted through Workload Identity Federation for GKE: create a
 Google Cloud service account, grant it the **Storage Object Admin** role
 (`roles/storage.objectAdmin`) on the bucket, and pass its email as
-`global.roleId`. The chart annotates its Kubernetes service account,
-`specificai` (`global.serviceAccountName`), with that email. To let it act as
+`global.roleId`. The chart annotates two Kubernetes service accounts with that
+email: `specificai` (`global.serviceAccountName`), which the platform's own
+pods run as, and `<release>-specificai-inference`, which runs each deployed
+model's Triton server and reads the model from the bucket. To let them act as
 the Google Cloud service account, grant the **Workload Identity User** role
 (`roles/iam.workloadIdentityUser`) on the Google Cloud service account to
-`serviceAccount:<your-project>.svc.id.goog[<namespace>/specificai]`.
+both; with the release name `specificai` from the install guide, they are
+`serviceAccount:<your-project>.svc.id.goog[<namespace>/specificai]` and
+`serviceAccount:<your-project>.svc.id.goog[<namespace>/specificai-specificai-inference]`.
 
 The same service account signs the URLs the browser uploads and downloads
 datasets through, using the IAM `signBlob` API. Grant it the **Service
@@ -265,6 +269,9 @@ gcloud iam service-accounts add-iam-policy-binding "$SA" --project <your-project
   --role roles/iam.workloadIdentityUser \
   --member "serviceAccount:<your-project>.svc.id.goog[<namespace>/specificai]"
 gcloud iam service-accounts add-iam-policy-binding "$SA" --project <your-project> \
+  --role roles/iam.workloadIdentityUser \
+  --member "serviceAccount:<your-project>.svc.id.goog[<namespace>/specificai-specificai-inference]"
+gcloud iam service-accounts add-iam-policy-binding "$SA" --project <your-project> \
   --role roles/iam.serviceAccountTokenCreator \
   --member "serviceAccount:$SA"
 ```
@@ -277,13 +284,13 @@ not allowed, these permissions are enough: `aiplatform.models.list`,
 `aiplatform.models.get`, `aiplatform.endpoints.predict`, and
 `aiplatform.endpoints.get`.
 
-Triton runs as the platform's service account by default. To give it a
-dedicated, read-only inference service account on the same bucket instead,
-set `specificai-inference.serviceAccount.create` to `true` and pass the
-account's email as `specificai-inference.serviceAccount.roleId`. The chart
-then creates the Kubernetes service account `<release>-specificai-inference`;
-grant it the Workload Identity User role on the inference account the same
-way. That account needs both of these roles on the bucket:
+The Triton pods use the platform's Google Cloud service account by default.
+To give them a dedicated, read-only inference service account on the same
+bucket instead, pass the account's email as
+`specificai-inference.serviceAccount.roleId`, and grant the Workload Identity
+User role on that account, not the platform's, to
+`<release>-specificai-inference`. That account needs both of these roles on
+the bucket:
 
 - `roles/storage.legacyBucketReader` — bucket get and list
   (`storage.buckets.get`).

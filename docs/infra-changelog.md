@@ -7,49 +7,345 @@ skip versions, apply every entry between your current version and the target,
 oldest first. The [changelog](changelog.md) lists everything else each version
 changes.
 
+<div id="v4-16-1"></div>
+
+## 4.16.1 — 2026-12-06
+
+No infrastructure change.
+
+<div id="v4-16-0"></div>
+
+## 4.16.0 — 2026-12-01
+
+### What changes
+
+**Every install.** Each deployed model now runs in its own Triton pod instead
+of one shared Triton server, and the inference gateway serves its endpoint at
+`https://<your platform hostname>/<workspace-id>/models/<model-id>/...`.
+Before upgrading:
+
+- **Turn on the inference gateway.** A values file started from a template
+  published before 4.16 leaves it off, and without it that endpoint does not
+  exist. Add the `inference-gateway` block shown under **CLI** in your cloud's
+  tab; the 4.16 templates already have it.
+- **Let the new service account use your cloud identity.** The Triton pods
+  run as the Kubernetes service account `<release>-specificai-inference` and
+  read the models from your bucket with the identity in `global.roleId`, or in
+  `specificai-inference.serviceAccount.roleId` when you set one. Where that
+  identity is granted to named service accounts (an IRSA trust policy, a GKE
+  Workload Identity binding, or an Azure federated credential), grant it to
+  this one too, or deployed models cannot load. On AWS the Triton pods need
+  IRSA: the AWS SDK inside Triton cannot use EKS Pod Identity.
+
+**GKE installs with `global.computeClasses.create: true`.** From 4.16.0 the
+chart's GPU ComputeClasses change in two ways, each with its own switch:
+
+- **Flex-start first** (`global.computeClasses.flexStart`, on by default).
+  Training and evaluation try every GPU in the tier's order on a flex-start
+  (Dynamic Workload Scheduler) node, then the same order on demand. Flex-start
+  uses your project's **preemptible** GPU quota, is billed at the on-demand
+  rate for T4 and L4 and about 45% below it for A100, and keeps a node for at
+  most 7 days. It needs GKE `1.33.0-gke.1712000` or later. When flex-start has
+  no capacity or quota, GKE moves on to on-demand nodes.
+- **Google-managed GPU nodes** (`global.computeClasses.autopilot`, on by
+  default). The GPU nodes run in Autopilot mode, billed per Pod. The classes
+  get new names ending in `-autopilot-<digest>`, because GKE cannot switch an
+  existing class to Autopilot in place; Helm creates the new classes and
+  removes the old ones. An old class stays while a GPU training or evaluation
+  Pod created before the upgrade is still pending on it, and the next upgrade
+  after those Pods start removes it. GKE ignores this on an Autopilot cluster.
+
+The GPU tiers also list fallback GPUs by default: training L4 then T4,
+evaluation T4 then L4, and A100 with none. Change `global.computeClasses.tiers`
+to the GPUs your project has quota for.
+
+On **GKE Standard**, Autopilot mode needs all of the following. A cluster that
+misses any of them leaves GPU training and evaluation Jobs pending:
+
+- GKE `1.34.1-gke.1829001` or later.
+- A VPC-native cluster with Shielded GKE Nodes.
+- At least one node pool without taints.
+- GKE Dataplane V2, if the cluster uses NetworkPolicies.
+
+The steps assume the release name `specificai` and namespace `specificai`
+from the [install guide](install.md).
+
+=== "AWS"
+
+    #### Console steps
+
+    1. Add the `inference-gateway` block shown under **CLI** to your values
+       file.
+    2. Open **IAM > Roles** and select the role the Triton pods use: the one
+       in `specificai-inference.serviceAccount.roleId` when set, otherwise the
+       one in `global.roleId`. On the **Trust relationships** tab choose
+       **Edit trust policy**, make sure the `sub` condition includes
+       `system:serviceaccount:specificai:specificai-specificai-inference`, and
+       choose **Update policy**.
+    3. If neither value holds an IRSA role, for example because the platform
+       uses EKS Pod Identity, create one: it trusts that service account
+       through the cluster's OIDC provider, may read the bucket, and goes in
+       `specificai-inference.serviceAccount.roleId`. The AWS SDK inside Triton
+       cannot use EKS Pod Identity.
+
+    #### CLI
+
+    Add to your values file:
+
+    ```yaml
+    inference-gateway:
+      enabled: true
+      otelCollector:
+        enabled: false
+    ```
+
+    Save the role's trust policy, add
+    `system:serviceaccount:specificai:specificai-specificai-inference` to its
+    `sub` condition, and write it back:
+
+    ```bash
+    ROLE_NAME=<the Triton pods' IRSA role name>
+    aws iam get-role --role-name "$ROLE_NAME" \
+      --query 'Role.AssumeRolePolicyDocument' --output json > trust-policy.json
+    # Edit trust-policy.json, then:
+    aws iam update-assume-role-policy --role-name "$ROLE_NAME" \
+      --policy-document file://trust-policy.json
+    ```
+
+    Then run the upgrade from the [upgrade guide](upgrade.md#upgrade).
+
+    #### Verify
+
+    ```bash
+    kubectl get deployment specificai-inference-gateway -n specificai
+    kubectl get ingress specificai-inference-gateway -n specificai
+    kubectl get pods -n specificai -l specific.ai/component=saas-per-model-triton
+    ```
+
+    The gateway Deployment is ready and its Ingress exists. After you deploy a
+    model, its Triton pod is listed `Running` with `1/1` ready; a pod that
+    stays `0/1` cannot read the model from the bucket, so check the role's
+    trust policy.
+
+=== "Azure"
+
+    #### Console steps
+
+    1. Add the `inference-gateway` block shown under **CLI** to your values
+       file.
+    2. In the Azure portal open **Managed Identities** and select the identity
+       whose client ID is in `specificai-inference.serviceAccount.roleId`, or
+       in `global.roleId` when that is unset. Under **Settings > Federated
+       credentials** choose **Add credential**, pick **Kubernetes accessing
+       Azure resources**, and enter your cluster's OIDC issuer URL, namespace
+       `specificai`, and service account `specificai-specificai-inference`.
+
+    #### CLI
+
+    Add to your values file:
+
+    ```yaml
+    inference-gateway:
+      enabled: true
+      otelCollector:
+        enabled: false
+    ```
+
+    Then add the federated credential:
+
+    ```bash
+    ISSUER=$(az aks show -g <cluster-resource-group> -n <your-cluster> \
+      --query oidcIssuerProfile.issuerUrl -o tsv)
+    az identity federated-credential create \
+      --name specificai-inference \
+      --identity-name <managed-identity-name> \
+      --resource-group <managed-identity-resource-group> \
+      --issuer "$ISSUER" \
+      --subject system:serviceaccount:specificai:specificai-specificai-inference \
+      --audiences api://AzureADTokenExchange
+    ```
+
+    Then run the upgrade from the [upgrade guide](upgrade.md#upgrade).
+
+    #### Verify
+
+    ```bash
+    kubectl get deployment specificai-inference-gateway -n specificai
+    kubectl get ingress specificai-inference-gateway -n specificai
+    kubectl get pods -n specificai -l specific.ai/component=saas-per-model-triton
+    ```
+
+    The gateway Deployment is ready and its Ingress exists. After you deploy a
+    model, its Triton pod is listed `Running` with `1/1` ready. A pod stuck in
+    `ContainerCreating` whose events mention `AADSTS700213` is missing the
+    federated credential.
+
+=== "GCP"
+
+    #### Console steps
+
+    1. Add the `inference-gateway` block shown under **CLI** to your values
+       file.
+    2. Open **IAM & Admin > Service Accounts**, select the account in
+       `global.roleId` (or in `specificai-inference.serviceAccount.roleId`),
+       and on the **Principals with access** tab grant the **Workload Identity
+       User** role to
+       `serviceAccount:<your-project>.svc.id.goog[specificai/specificai-specificai-inference]`.
+    3. With `global.computeClasses.create: true`, open **Kubernetes Engine >
+       Clusters**, select the cluster, and under **Cluster basics** check that
+       **Autopilot compute class compatibility** shows **Enabled**. If it
+       shows **Disabled**, click **Edit** to enable it, or set
+       `global.computeClasses.autopilot: false` in your values file.
+    4. To use flex-start, open **IAM & Admin > Quotas**, filter on
+       `PREEMPTIBLE_NVIDIA` for your region, and request more if needed. To
+       keep on-demand GPU nodes only, set `global.computeClasses.flexStart:
+       false` instead.
+
+    #### CLI
+
+    Add to your values file:
+
+    ```yaml
+    inference-gateway:
+      enabled: true
+      otelCollector:
+        enabled: false
+    ```
+
+    Let the Triton pods act as the Google Cloud service account:
+
+    ```bash
+    SA=<the service account email in global.roleId>
+    gcloud iam service-accounts add-iam-policy-binding "$SA" --project <your-project> \
+      --role roles/iam.workloadIdentityUser \
+      --member "serviceAccount:<your-project>.svc.id.goog[specificai/specificai-specificai-inference]"
+    ```
+
+    With `global.computeClasses.create: true`, also check the cluster:
+
+    ```bash
+    CLUSTER=<your-cluster>
+    LOCATION=<your-cluster-region-or-zone>
+    gcloud container clusters describe "$CLUSTER" --location "$LOCATION" \
+      --format="table(currentMasterVersion,ipAllocationPolicy.useIpAliases,shieldedNodes.enabled,networkConfig.datapathProvider)"
+    gcloud container node-pools list --cluster "$CLUSTER" --location "$LOCATION" \
+      --format="table(name,config.taints)"
+    ```
+
+    Autopilot mode needs a version of `1.34.1-gke.1829001` or later,
+    `useIpAliases` and `shieldedNodes` set to `True`, and at least one node
+    pool with no taints; with NetworkPolicies, `datapathProvider` must be
+    `ADVANCED_DATAPATH`. If any of these is missing, turn Autopilot off for
+    the upgrade:
+
+    ```yaml
+    global:
+      computeClasses:
+        autopilot: false
+    ```
+
+    Then run the upgrade from the [upgrade guide](upgrade.md#upgrade).
+
+    #### Verify
+
+    ```bash
+    kubectl get deployment specificai-inference-gateway -n specificai
+    kubectl get ingress,httproute -n specificai | grep inference-gateway
+    kubectl get pods -n specificai -l specific.ai/component=saas-per-model-triton
+    ```
+
+    The gateway Deployment is ready and its Ingress (or HTTPRoute, with
+    `global.gateway.enabled`) exists. After you deploy a model, its Triton pod
+    is listed `Running` with `1/1` ready; a pod that stays `0/1` cannot read
+    the model from the bucket, so check the Workload Identity binding.
+
+    With `global.computeClasses.create: true`, also run:
+
+    ```bash
+    kubectl get computeclasses
+    kubectl get pods -n specificai -o wide | grep -E 'training|evaluation'
+    ```
+
+    The classes are named `specificai-gpu-<tier>-specificai-autopilot-<digest>`
+    (or `specificai-gpu-<tier>` with Autopilot off). With Autopilot on, a
+    `specificai-gpu-<tier>` class is also listed while a training or
+    evaluation pod from before the upgrade is still pending on it. A running
+    training or evaluation pod's node name starts with `gk3-` when it runs in
+    Autopilot mode.
+
+<div id="v4-15-0"></div>
+
+## 4.15.0 — 2026-11-11
+
+No infrastructure change.
+
+<div id="v4-14-11"></div>
+
 ## 4.14.11 — 2026-11-18
 
 No infrastructure change.
+
+<div id="v4-14-10"></div>
 
 ## 4.14.10 — 2026-11-08
 
 No infrastructure change.
 
+<div id="v4-14-9"></div>
+
 ## 4.14.9 — 2026-10-26
 
 No infrastructure change.
+
+<div id="v4-14-8"></div>
 
 ## 4.14.8 — 2026-10-25
 
 No infrastructure change.
 
+<div id="v4-14-7"></div>
+
 ## 4.14.7 — 2026-10-20
 
 No infrastructure change.
+
+<div id="v4-14-6"></div>
 
 ## 4.14.6 — 2026-10-19
 
 No infrastructure change.
 
+<div id="v4-14-5"></div>
+
 ## 4.14.5 — 2026-10-15
 
 No infrastructure change.
+
+<div id="v4-14-4"></div>
 
 ## 4.14.4 — 2026-10-14
 
 No infrastructure change.
 
+<div id="v4-14-3"></div>
+
 ## 4.14.3 — 2026-10-13
 
 No infrastructure change.
+
+<div id="v4-14-2"></div>
 
 ## 4.14.2 — 2026-10-12
 
 No infrastructure change.
 
+<div id="v4-14-1"></div>
+
 ## 4.14.1 — 2026-10-12
 
 No infrastructure change.
+
+<div id="v4-14-0"></div>
 
 ## 4.14.0 — 2026-10-08
 
@@ -74,6 +370,12 @@ checks your values more strictly.
   reaches the cluster, so fix the value and rerun. Values files that started
   from a template published before 4.14.0 should also go through
   [Moving to the generated values templates](upgrade.md#moving-to-the-generated-values-templates).
+- **Login sessions** are signed with a `SESSION_SECRET` key in
+  `specificai-secrets`. The chart generates it on first install and keeps it
+  across upgrades, and every user signs in again once after this upgrade.
+  With single sign-on on, the backend refuses to start without the key, so if
+  you manage Secrets yourself (`global.createSecret: false`), add it before
+  upgrading.
 - **Amazon DocumentDB (AWS only).** The `batch-poller` ScaledJob's KEDA
   trigger connects to the database from the KEDA operator, which needs the
   DocumentDB CA file. The chart now provides it to its own KEDA operator; if
@@ -121,6 +423,8 @@ from the [install guide](install.md).
         - `global.optuneAddress`: the hostname users open the platform on.
     3. **Docker token.** There is no console step for this. Build the pull
        Secret with the CLI below.
+    4. **Session key.** Nothing to do when the chart manages Secrets. If you
+       manage them yourself, add the key with the CLI below.
 
     #### CLI
 
@@ -192,6 +496,17 @@ from the [install guide](install.md).
       --dry-run=client -o yaml | kubectl apply -f -
     ```
 
+    If you manage Secrets yourself and single sign-on is on, also add the
+    session key to `specificai-secrets`. Skip the patch if the first command
+    prints `true`, because replacing an existing key logs every user out:
+
+    ```bash
+    kubectl get secret specificai-secrets -n "$NAMESPACE" -o jsonpath='{.data}' | jq 'has("SESSION_SECRET")'
+
+    kubectl patch secret specificai-secrets -n "$NAMESPACE" \
+      -p "{\"stringData\":{\"SESSION_SECRET\":\"$(openssl rand -hex 32)\"}}"
+    ```
+
     Clear the token from your shell, render the chart once to catch schema
     errors without touching the cluster, then upgrade:
 
@@ -235,6 +550,8 @@ from the [install guide](install.md).
 
     kubectl get pods -n "$NAMESPACE" | grep -E 'ImagePullBackOff|ErrImagePull' || echo "no image pull errors"
     kubectl get scaledjob specificai-batch-poller -n "$NAMESPACE"
+
+    kubectl get secret specificai-secrets -n "$NAMESPACE" -o jsonpath='{.data}' | jq 'has("SESSION_SECRET")'
     ```
 
     The Secret lists `https://index.docker.io/v1/`, which confirms the token
@@ -243,7 +560,8 @@ from the [install guide](install.md).
     is `Running` or `Completed` within a few minutes. On Amazon DocumentDB, the
     `specificai-batch-poller` ScaledJob shows `READY` `True`; `False` with a
     `KEDAScalerFailed` event that mentions `global-bundle.pem` means the KEDA
-    operator cannot read the CA file.
+    operator cannot read the CA file. The last command prints `true`, and
+    signing in to the platform works.
 
 === "Azure"
 
@@ -269,6 +587,8 @@ from the [install guide](install.md).
         - `global.optuneAddress`: the hostname users open the platform on.
     3. **Docker token.** There is no console step for this. Build the pull
        Secret with the CLI below.
+    4. **Session key.** Nothing to do when the chart manages Secrets. If you
+       manage them yourself, add the key with the CLI below.
 
     #### CLI
 
@@ -343,6 +663,17 @@ from the [install guide](install.md).
       --dry-run=client -o yaml | kubectl apply -f -
     ```
 
+    If you manage Secrets yourself and single sign-on is on, also add the
+    session key to `specificai-secrets`. Skip the patch if the first command
+    prints `true`, because replacing an existing key logs every user out:
+
+    ```bash
+    kubectl get secret specificai-secrets -n "$NAMESPACE" -o jsonpath='{.data}' | jq 'has("SESSION_SECRET")'
+
+    kubectl patch secret specificai-secrets -n "$NAMESPACE" \
+      -p "{\"stringData\":{\"SESSION_SECRET\":\"$(openssl rand -hex 32)\"}}"
+    ```
+
     Clear the token from your shell, render the chart once to catch schema
     errors without touching the cluster, then upgrade:
 
@@ -368,12 +699,15 @@ from the [install guide](install.md).
       -o jsonpath='{range .items[*]}{range .spec.containers[*]}{.image}{"\n"}{end}{end}' | sort -u
 
     kubectl get pods -n "$NAMESPACE" | grep -E 'ImagePullBackOff|ErrImagePull' || echo "no image pull errors"
+
+    kubectl get secret specificai-secrets -n "$NAMESPACE" -o jsonpath='{.data}' | jq 'has("SESSION_SECRET")'
     ```
 
     The Secret lists `https://index.docker.io/v1/`, which confirms the token
     is present without printing it. The platform's images start with
     `specificai/platform:`. No pod reports an image pull error, and every pod
-    is `Running` or `Completed` within a few minutes.
+    is `Running` or `Completed` within a few minutes. The last command prints
+    `true`, and signing in to the platform works.
 
 === "GCP"
 
@@ -399,6 +733,8 @@ from the [install guide](install.md).
         - `global.optuneAddress`: the hostname users open the platform on.
     3. **Docker token.** There is no console step for this. Build the pull
        Secret with the CLI below.
+    4. **Session key.** Nothing to do when the chart manages Secrets. If you
+       manage them yourself, add the key with the CLI below.
 
     #### CLI
 
@@ -469,6 +805,17 @@ from the [install guide](install.md).
       --dry-run=client -o yaml | kubectl apply -f -
     ```
 
+    If you manage Secrets yourself and single sign-on is on, also add the
+    session key to `specificai-secrets`. Skip the patch if the first command
+    prints `true`, because replacing an existing key logs every user out:
+
+    ```bash
+    kubectl get secret specificai-secrets -n "$NAMESPACE" -o jsonpath='{.data}' | jq 'has("SESSION_SECRET")'
+
+    kubectl patch secret specificai-secrets -n "$NAMESPACE" \
+      -p "{\"stringData\":{\"SESSION_SECRET\":\"$(openssl rand -hex 32)\"}}"
+    ```
+
     Clear the token from your shell, render the chart once to catch schema
     errors without touching the cluster, then upgrade:
 
@@ -494,36 +841,53 @@ from the [install guide](install.md).
       -o jsonpath='{range .items[*]}{range .spec.containers[*]}{.image}{"\n"}{end}{end}' | sort -u
 
     kubectl get pods -n "$NAMESPACE" | grep -E 'ImagePullBackOff|ErrImagePull' || echo "no image pull errors"
+
+    kubectl get secret specificai-secrets -n "$NAMESPACE" -o jsonpath='{.data}' | jq 'has("SESSION_SECRET")'
     ```
 
     The Secret lists `https://index.docker.io/v1/`, which confirms the token
     is present without printing it. The platform's images start with
     `specificai/platform:`. No pod reports an image pull error, and every pod
-    is `Running` or `Completed` within a few minutes.
+    is `Running` or `Completed` within a few minutes. The last command prints
+    `true`, and signing in to the platform works.
+
+<div id="v4-11-4"></div>
 
 ## 4.11.4 — 2026-10-08
 
 No infrastructure change.
 
+<div id="v4-11-3"></div>
+
 ## 4.11.3 — 2026-10-03
 
 No infrastructure change.
+
+<div id="v4-11-2"></div>
 
 ## 4.11.2 — 2026-10-01
 
 No infrastructure change.
 
+<div id="v4-11-1"></div>
+
 ## 4.11.1 — 2026-10-01
 
 No infrastructure change.
+
+<div id="v4-11-0"></div>
 
 ## 4.11.0 — 2026-09-27
 
 No infrastructure change.
 
+<div id="v4-10-2"></div>
+
 ## 4.10.2 — 2026-09-23
 
 No infrastructure change.
+
+<div id="v4-10-0"></div>
 
 ## 4.10.0 — 2026-09-22
 
@@ -783,17 +1147,25 @@ enabled it, this version needs no infrastructure change.
     kubectl get secret specificai-secrets -n "$NAMESPACE" -o jsonpath='{.data}' | jq 'has("SUPERVISOR_ADMIN_TOKEN")'
     ```
 
+<div id="v4-8-2"></div>
+
 ## 4.8.2 — 2026-09-16
 
 No infrastructure change.
+
+<div id="v4-8-1"></div>
 
 ## 4.8.1 — 2026-09-13
 
 No infrastructure change.
 
+<div id="v4-8-0"></div>
+
 ## 4.8.0 — 2026-09-13
 
 No infrastructure change.
+
+<div id="v4-7-0"></div>
 
 ## 4.7.0 — 2026-09-12
 
@@ -939,9 +1311,13 @@ instead of the chart's, they keep the short expiry until you change them.
 
 Not affected: GCP.
 
+<div id="v4-6-0"></div>
+
 ## 4.6.0 — 2026-09-09
 
 No infrastructure change.
+
+<div id="v4-5-0"></div>
 
 ## 4.5.0 — 2026-09-08
 
@@ -1142,33 +1518,49 @@ account-key values.
 
 Not affected: AWS, GCP.
 
+<div id="v4-4-2"></div>
+
 ## 4.4.2 — 2026-09-10
 
 No infrastructure change.
+
+<div id="v4-4-1"></div>
 
 ## 4.4.1 — 2026-09-09
 
 No infrastructure change.
 
+<div id="v4-4-0"></div>
+
 ## 4.4.0 — 2026-09-08
 
 No infrastructure change.
+
+<div id="v4-3-0"></div>
 
 ## 4.3.0 — 2026-09-08
 
 No infrastructure change.
 
+<div id="v4-2-0"></div>
+
 ## 4.2.0 — 2026-09-08
 
 No infrastructure change.
+
+<div id="v4-1-1"></div>
 
 ## 4.1.1 — 2026-09-06
 
 No infrastructure change.
 
+<div id="v4-1-0"></div>
+
 ## 4.1.0 — 2026-08-31
 
 No infrastructure change.
+
+<div id="v4-0-0"></div>
 
 ## 4.0.0 — 2026-08-19
 

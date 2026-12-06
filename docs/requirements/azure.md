@@ -189,7 +189,11 @@ Reader**, because its mount is read-only.
 
 Each identity above needs a federated credential whose subject is the exact
 Kubernetes service account that mounts as it
-(`system:serviceaccount:<namespace>:<service-account>`). A mismatch fails the
+(`system:serviceaccount:<namespace>:<service-account>`): `specificai`
+(`global.serviceAccountName`) for the backend, and
+`<release>-specificai-inference` (`specificai-specificai-inference` with the
+install guide's release name) for each deployed model's Triton pod. When both
+use `global.roleId`, that identity needs both credentials. A mismatch fails the
 mount with `AADSTS700213: No matching federated identity record found for
 presented assertion subject`. The chart sets blobfuse's `allow_other` mount
 option on the backend models volume so the backend process (uid 1000) can

@@ -79,6 +79,10 @@ Karpenter provisions these nodes on demand as jobs are queued and consolidates
 them away five minutes after they go idle, so no GPU node runs continuously
 just because the platform is online.
 
+Each deployed model keeps one Triton pod (1 vCPU, 4.5 GiB) running on
+`cpu-basic` for as long as it stays deployed, so a `cpu-basic` node stays up
+while any model is deployed.
+
 ## Networking
 
 The chart exposes the platform through a Kubernetes Ingress. You provide the
@@ -171,10 +175,25 @@ rule {
 ```
 
 Grant access with IAM Roles for Service Accounts and pass the role ARN as
-`global.roleId`. If you leave `global.roleId` empty, the platform's pods run
-with the EKS worker node role or an EKS Pod Identity association instead, so
-attach the policy there. These are the only S3 actions the platform
-performs, so the policy can stop here.
+`global.roleId`. Two Kubernetes service accounts in the platform namespace use
+the role: `specificai` (`global.serviceAccountName`), which the platform's own
+pods run as, and `<release>-specificai-inference`, which runs each deployed
+model's Triton server and reads the model from the bucket. With the release
+name `specificai` from the install guide, the role's trust policy must allow
+both of these `sub` values:
+
+- `system:serviceaccount:<namespace>:specificai`
+- `system:serviceaccount:<namespace>:specificai-specificai-inference`
+
+To give the Triton pods a separate role that can only read the bucket, pass
+its ARN as `specificai-inference.serviceAccount.roleId` and trust the second
+service account there instead. If you leave `global.roleId` empty, the
+platform's own pods run with the EKS worker node role or an EKS Pod Identity
+association instead, so attach the policy there. The Triton pods cannot use
+EKS Pod Identity, because the AWS SDK inside Triton predates it: on that path,
+give them an IRSA role through `specificai-inference.serviceAccount.roleId`.
+These are the only S3 actions the platform performs, so the policy can stop
+here.
 
 ```terraform
 actions = [

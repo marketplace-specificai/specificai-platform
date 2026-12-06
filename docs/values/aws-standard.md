@@ -283,16 +283,19 @@ common:
   #     BATCH_POLLER_ENABLED: "true"
   #     LABEL_GENERATION_BATCH_MIN_RECORDS: "100"
   #     TRITON_URL: http://specificai-specificai-inference:8000
+  #     OUTBOUND_URL_ALLOWLIST: ""
+  #     MCP_ENABLED: "true"
+  #     SAAS_MODEL_ALLOWLIST: ""
 
-  # -- SSO configuration. Set method and the matching WEB_APP_* keys for that IDP. BOTH is Google+Azure only and never includes Okta.
+  # -- SSO configuration. Set method and the matching WEB_APP_* keys for that IDP. BOTH is Google+Azure only and never includes Okta; ALL is Google+Azure+Okta.
   optune_auth:
     # -- Enable SSO authentication.
     enabled: false
-    # -- SSO method. One of: NONE, GOOGLE, AZURE, OKTA, BOTH (case-insensitive — backend normalizes to uppercase). OKTA is a first-class Helm IDP: set method=OKTA and the web_app_okta_* keys. BOTH stays Google+Azure only.
+    # -- SSO method. One of: NONE, GOOGLE, AZURE, OKTA, BOTH, ALL (case-insensitive — backend normalizes to uppercase). OKTA is a first-class Helm IDP: set method=OKTA and the web_app_okta_* keys. BOTH stays Google+Azure only. ALL shows Google, Microsoft and Okta together and needs the web_app_google_*, web_app_azure_* and web_app_okta_* keys.
     # method: "NONE"
     # -- Frontend URL used as the OAuth redirect base.
     # frontend_url: ""
-    # -- Okta OIDC client ID. Empty by default; required only when method is OKTA.
+    # -- Okta OIDC client ID. Empty by default; required only when method is OKTA or ALL.
     # web_app_okta_client_id: ""
     # -- Okta OIDC redirect URI (https://<host>/api/auth/okta/callback on deployed installs).
     # web_app_okta_redirect_uri: ""
@@ -300,6 +303,8 @@ common:
     # web_app_okta_issuer: ""
     # web_app_google_client_id: ""
     # web_app_google_redirect_uri: ""
+    # -- Email domain allowed to finish SSO (backend AUTH_ALLOWED_DOMAIN). Empty does not restrict. Example: specific.ai.
+    # auth_allowed_domain: ""
     # web_app_azure_client_id: ""
     # web_app_azure_redirect_uri: ""
     # web_app_azure_tenant_id: ""
@@ -377,7 +382,10 @@ reloader:
 # repository URI renders with no scheme ("://<bucket>/deployed_models") and
 # Triton fails to start.
 specificai-inference:
-  enabled: true
+  # -- Per-model Triton is the default architecture (each deployed model gets its own Triton pod).
+  # Set enabled: true ONLY for Intel/single-node installs that cannot run per-model pods.
+  # All other installs (GCP, AWS, Azure, customer self-hosted) leave this false.
+  enabled: false
 
   # -- URI scheme of the Triton model repository in object storage: `s3` on AWS, `gs` on GCP. Azure reads the models from the mounted Blob container instead (`models.blob.enabled`).
   storageProvider: "s3"
@@ -411,6 +419,7 @@ specificai-vllm-inference:
 
   # model:
   #   gpuMemoryUtilization: 0.65
+  #   enableToolCalls: true
 
   # models:
   #   pvc:
@@ -561,7 +570,7 @@ mongodb:
 #     backoffLimit: 0
 #     cpuActiveDeadlineSeconds: 604800
 #     gpuActiveDeadlineSeconds: 259200
-#     ttlSecondsAfterFinished: 300
+#     ttlSecondsAfterFinished: 3600
 #   gpuEnv: {}
 #   resources:
 #     cpu:
@@ -573,8 +582,19 @@ mongodb:
 #         nvidia.com/gpu: 1
 #       requests:
 #         cpu: "2"
-#         memory: "4Gi"
+#         memory: "12Gi"
 #         nvidia.com/gpu: 1
+
+# Deployed models answer at https://<host>/<workspace-id>/models/<model-id>/...
+# through the inference gateway; with it off, that endpoint does not exist.
+# Its OpenTelemetry sidecar feeds a pipeline only the hosted service runs, so it
+# stays off.
+inference-gateway:
+  enabled: true
+  # replicaCount: 2
+
+  otelCollector:
+    enabled: false
 
 batch-poller:
   enabled: true
@@ -633,29 +653,49 @@ generation-fetcher:
 # data-processor:
 #   runtimeEnv: ""
 
+# Every deployed model gets its own Triton pod (1 vCPU, 4.5 GiB). Keep them on
+# the chart's cpu-basic NodePool, whose taints they tolerate here.
+deployment-handler:
+  perModelTriton:
+    nodeSelector:
+      workload: "cpu-basic"
+    tolerations:
+      - key: "managed-by"
+        operator: "Equal"
+        value: "optune"
+        effect: "NoSchedule"
+      - key: "instance-type"
+        operator: "Equal"
+        value: "cpu-basic"
+        effect: "NoSchedule"
+
 # evaluation-handler:
 #   resources:
 #     cpu:
 #       requests:
 #         cpu: "4"
 #         memory: "8Gi"
+#         ephemeral-storage: "10Gi"
+#       limits:
+#         ephemeral-storage: "10Gi"
 #     gpu:
 #       limits:
 #         nvidia.com/gpu: 1
 #       requests:
 #         cpu: "2"
-#         memory: "4Gi"
+#         memory: "16Gi"
 #         nvidia.com/gpu: 1
 #   job:
 #     activeDeadlineSeconds: 259200
 #     backoffLimit: 0
 #     cpuActiveDeadlineSeconds: 604800
 #     gpuActiveDeadlineSeconds: 259200
-#     ttlSecondsAfterFinished: 300
+#     ttlSecondsAfterFinished: 3600
 
 # frontend:
 #   fullstory:
 #     enabled: true
+#     mask: true
 #   env:
 #     CUSTOMER_NAME: "internal"
 
@@ -664,5 +704,25 @@ generation-fetcher:
 #     backoffLimit: 0
 #     gpuActiveDeadlineSeconds: 259200
 #     cpuActiveDeadlineSeconds: 604800
-#     ttlSecondsAfterFinished: 300
+#     ttlSecondsAfterFinished: 3600
+#     memory:
+#       evaluation:
+#         bytesPerCharacter: 384
+#         maxMemory: ""
+#       training:
+#         bytesPerCharacter: 64
+#         maxMemory: ""
+#     maxMemory:
+#       gpu:
+#         highPerformance: ""
+#         basic: ""
+#         lowPerformance: ""
+#       cpu:
+#         highPerformance: ""
+#         basic: ""
+#         lowPerformance: ""
+#     watcher:
+#       enabled: true
+#       intervalSeconds: 60
+#       pendingWarnSeconds: 1800
 ```

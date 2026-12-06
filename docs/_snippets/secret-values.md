@@ -21,8 +21,10 @@ names is in use.
 | `common.secrets.kafkaPassword` | If used | Kafka SASL password. |
 | `common.secrets.rabbitmqPassword` | Always | RabbitMQ password. |
 | `common.secrets.kaggleApiToken` | If used | Kaggle API token for agents_handler public-dataset search/download. Optional: the agents_handler image already ships SpecificAI's token, and this value only needs setting to override it with your own Kaggle account. |
-| `common.secrets.supervisorAdminToken` | If used | Token guarding the Playground inference supervisor's admin endpoints. Leave empty: the chart generates one on first install and keeps it across upgrades. Set it only to pin a value. |
-| `common.optune_auth.web_app_okta_client_secret` | If used | Okta OIDC client secret. Empty by default; required only when method is OKTA. |
+| `common.secrets.supervisorAdminToken` | If used | Token guarding the Playground inference supervisor's admin endpoints. Leave empty: the chart generates one on first install and keeps it across upgrades. Set it only to pin a value. The running Playground pod reads it at startup and an upgrade keeps that pod while its image is unchanged, so after changing it run `kubectl rollout restart deployment/<release>-specificai-vllm-inference`. |
+| `common.secrets.sessionSecret` | If used | Key that signs login sessions. Leave empty: the chart generates one on first install and keeps it across upgrades. Set it only to pin a value; changing it logs every user out. |
+| `common.secrets.secretsEncryptionKey` | If used | Key that encrypts personal Hugging Face tokens at rest. Leave empty: the chart generates one on first install and keeps it across upgrades. Set it only to pin a value; to rotate, prepend the new key and keep the old one after a comma until every token was re-saved. |
+| `common.optune_auth.web_app_okta_client_secret` | If used | Okta OIDC client secret. Empty by default; required only when method is OKTA or ALL. |
 | `common.optune_auth.web_app_google_client_secret` | If used | Google OAuth client secret. Required only when single sign-on uses Google. |
 | `common.optune_auth.web_app_azure_client_secret` | If used | Microsoft Entra ID application client secret. Required only when single sign-on uses Entra ID. |
 | `common.coralogix.secret.privateKey` | Always | Coralogix private key (send logs/metrics). |

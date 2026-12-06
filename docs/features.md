@@ -2,7 +2,7 @@
 
 The platform's features, the chart version each first shipped in,
 and its cloud availability — generated from the release catalog for
-platform version **4.14.11**.
+platform version **4.16.1**.
 
 **Clouds** reads as follows:
 
@@ -27,6 +27,9 @@ Since **3.9.1** · Clouds: **All clouds**
 | Generative base model selection | 4.9.0 | Partial |
 | ↳ Base model selection for classification and NER | 4.14.0 | On request |
 | Agentic task (Autonomy Level 2-4) | 4.14.0 | On request |
+| ↳ Trajectory generation for agentic datasets | 4.14.0 | On request |
+| Agentic evaluation (ADK harness + trajectory metrics) | 4.14.0 | Partial |
+| ↳ Agentic Metrics section, trajectory samples and agentic SDK / MCP flow | 4.16.0 | Partial |
 | Evaluation output cleanup ("When evaluating") | 4.11.0 | On request |
 | Subtasks | 3.9.1 | All clouds |
 | ↳ Smart stratification for multi-task datasets | 3.9.1 | All clouds |
@@ -57,6 +60,8 @@ Since **3.9.1** · Clouds: **All clouds**
 | Data generation | 3.9.1 | All clouds |
 | Retrieval Agent | 4.0.0 | All clouds |
 | Online data search (Hugging Face) | 3.9.1 | All clouds |
+| Hugging Face connection (per-user, encrypted token) | 4.16.0 | Partial |
+| Export to Hugging Face | 4.16.0 | Partial |
 | Manual upload (CSV, JSON, JSONL, Parquet) | 3.9.1 | All clouds |
 | Link existing datasets across tasks | 3.9.1 | All clouds |
 | Task data export | 3.9.1 | All clouds |
@@ -80,6 +85,7 @@ Since **3.9.1** · Clouds: **All clouds**
 | Feature | Since | Clouds |
 |---|---|---|
 | Deploy encoder models on Triton | 3.9.1 | All clouds |
+| Deploy summarization and content generation on vLLM | 4.16.0 | On request |
 | Model export after training | 3.9.1 | All clouds |
 | Inference tracing (SDK request and response) | 3.9.1 | All clouds |
 
@@ -113,3 +119,56 @@ Since **3.9.1** · Clouds: **All clouds**
 | Arena customer clients vs internal environments | 4.8.1 | All clouds |
 | Generated customer values templates and required-values reference | 4.14.0 | On request |
 | Traefik on the Kubernetes Ingress API | 4.14.1 | Partial |
+
+## SaaS Plans & Billing (Stripe)
+
+Since **4.14.0** · Clouds: **Partial**
+
+| Feature | Since | Clouds |
+|---|---|---|
+| Starter free usage ($20 token balance, floor gate, Add tokens) | 4.14.0 | On request |
+| Free / Pro tag in the avatar menu | 4.14.0 | Partial |
+| Platform coupons (god-issued prepaid credit) | 4.15.0 | On request |
+| Upgrading to Pro dialog (in-place credit purchase) | 4.15.0 | On request |
+
+## Platform roles and Creator requests
+
+Since **4.14.0** · Clouds: **Partial**
+
+## Waiting list (public landing, questionnaire, god review tab)
+
+Since **4.14.0** · Clouds: **Partial**
+
+## MCP server for AI agents
+
+Since **4.15.0** · Clouds: **On request**
+
+## Give us Feedback (ClickUp)
+
+Since **4.14.0** · Clouds: **On request**
+
+## Guided tours (demo tour, wizard guides, task-management tour)
+
+Since **4.15.0** · Clouds: **On request**
+
+## Spark chat assistant in the model creation wizard
+
+Since **4.15.0** · Clouds: **On request**
+
+## SaaS task-type and autonomy gating with "Contact us" intents (ClickUp)
+
+Since **4.14.0** · Clouds: **On request**
+
+| Feature | Since | Clouds |
+|---|---|---|
+| Per-workspace task-type and autonomy enablement (Admin Console) | 4.15.0 | On request |
+
+## Workspaces, Memberships & Invitations (Phase 3 + 4)
+
+Since **4.14.0** · Clouds: **Partial**
+
+| Feature | Since | Clouds |
+|---|---|---|
+| Discover Workspaces page and join requests | 4.15.0 | Partial |
+| Settings -> Workspace tab (logo, name, owner Danger Zone) | 4.14.0 | Partial |
+| Settings -> Profile tab and self-service account deletion | 4.15.0 | On request |

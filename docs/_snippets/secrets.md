@@ -13,7 +13,7 @@ be changed, and each row names the value that renames it; only
 | Secret | Keys | Purpose |
 |---|---|---|
 | `docker-ro-creds` | `.dockerconfigjson` | Registry credentials that every platform workload, including the backend and the batch jobs, uses as its `imagePullSecrets`. Renamed by `global.imagePullSecretsName`.<br><br>Holds the Docker token SpecificAI issues you. See the registry note below. |
-| `specificai-secrets` | `DB_CONNECTION_STRING`<br>`RABBITMQ_PASSWORD`<br>`KAFKA_PASSWORD`<br>`SUPERVISOR_ADMIN_TOKEN`<br>`KAGGLE_API_TOKEN` | Service credentials, mounted into every pod with `envFrom`. Renamed by `global.envFromSecret`.<br><br>Supply `DB_CONNECTION_STRING` and the password for whichever message broker you run. See the key notes below. |
+| `specificai-secrets` | `DB_CONNECTION_STRING`<br>`RABBITMQ_PASSWORD`<br>`KAFKA_PASSWORD`<br>`SUPERVISOR_ADMIN_TOKEN`<br>`SESSION_SECRET`<br>`SECRETS_ENCRYPTION_KEY`<br>`KAGGLE_API_TOKEN` | Service credentials, mounted into every pod with `envFrom`. Renamed by `global.envFromSecret`.<br><br>Supply `DB_CONNECTION_STRING` and the password for whichever message broker you run. See the key notes below. |
 | `specificai-auth-secret` | Depends on your identity provider | Single sign-on credentials. Renamed by `global.optuneAuthSecretName`. See the table below. |
 | `coralogix-keys` | `PRIVATE_KEY` | Coralogix send-your-data key. The chart installs a Coralogix OpenTelemetry agent that reports platform telemetry to SpecificAI; the key is issued to you by SpecificAI. The agent always reads a Secret with this name. |
 
@@ -48,6 +48,20 @@ public and needs no credential.
   upgrades, so you only supply it when you create this Secret yourself — any
   random 40-character string works, and the same value must be visible to every
   pod.
+- `SESSION_SECRET` signs the platform's login sessions. Like
+  `SUPERVISOR_ADMIN_TOKEN`, the chart generates it and keeps it across
+  upgrades, so you only supply it when you create this Secret yourself. Use a
+  random string of at least 32 characters, for example `openssl rand -hex 32`.
+  It is required whenever single sign-on is on: the backend refuses to start
+  without it. Changing it logs every user out.
+- `SECRETS_ENCRYPTION_KEY` encrypts the Hugging Face tokens users save. Like
+  `SESSION_SECRET`, the chart generates it and keeps it across upgrades, so
+  you only supply it when you create this Secret yourself: any long random
+  string works, for example `openssl rand -hex 32`. Without it the platform
+  derives the key from `SESSION_SECRET`, and changing `SESSION_SECRET` then
+  makes every saved token unreadable. To rotate the key, put the new one first
+  and keep the old one after a comma until every user has saved their token
+  again.
 - `KAGGLE_API_TOKEN` is optional. It overrides the built-in token the platform
   uses to search and download public Kaggle datasets.
 

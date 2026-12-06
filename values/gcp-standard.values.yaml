@@ -8,11 +8,9 @@
 # Cluster type: GCP GKE — Standard
 # ==============================================================================
 # WARNING: This file is for GKE Standard ONLY. Helm has no way to detect which
-# mode your cluster actually runs in. Applying this file's
-# global.computeClasses.create=true to a GKE Autopilot cluster does not do
-# what you would expect (Autopilot already manages its own compute classes)
-# and can leave GPU pods pending indefinitely. Use gcp-autopilot.values.yaml
-# instead if your cluster runs GKE Autopilot.
+# mode your cluster actually runs in. On a GKE Autopilot cluster this file's
+# ComputeClass settings break GPU Deployments on upgrade. Use
+# gcp-autopilot.values.yaml instead if your cluster runs GKE Autopilot.
 # ==============================================================================
 #
 # GKE Standard has no Karpenter, so global.computeClasses is this chart's
@@ -104,35 +102,57 @@ global:
     # GKE Standard only. Renders a ComputeClass per GPU tier so GKE
     # auto-creates GPU node pools on demand.
     create: true
+    # -- Only job-runner's GPU Jobs select the classes, ahead of the explicit GPU tier selectors, which GPU Deployments keep. For GKE Autopilot, where a Deployment must not select a ComputeClass with a GPU rule.
+    # jobsOnly: false
     # GPU driver version GKE installs on auto-created nodes: "default" or "latest".
     driverVersion: default
     # What GKE does when no priority rule can be satisfied: DoNotScaleUp
     # leaves the Pod pending, ScaleUpAnyway falls back to default provisioning.
     whenUnsatisfiable: DoNotScaleUp
-    # Per-tier accelerator config. Adjust gpuType/machineType/count to match
-    # the GPUs available in your project and region.
+    # Training and evaluation try every GPU below on a flex-start node
+    # (preemptible GPU quota, about 45% off for A100), then the same order on
+    # demand. Requires GKE 1.33.0-gke.1712000 or later; false for on demand only.
+    flexStart: true
+    # Google-managed (Autopilot) GPU nodes, billed per Pod. Requires GKE
+    # 1.34.1-gke.1829001 or later, a VPC-native cluster with Shielded nodes, at
+    # least one node pool without taints, and GKE Dataplane V2 if you use
+    # NetworkPolicies. Set to false if your cluster does not meet these, or
+    # GPU Jobs stay pending.
+    autopilot: true
+    # Per-tier GPU and its fallbacks, tried in order. These are SpecificAI's own
+    # defaults; change them to the GPUs your project and region have quota for.
     tiers:
-      gpuHighPerformance:
+      gpuHighPerformance:  # decoder and very large trainings
         # -- Accelerator type for the high-performance GPU tier.
         gpuType: nvidia-tesla-a100
         # -- Machine shape for the high-performance GPU tier.
         machineType: a2-highgpu-1g
         # -- GPUs attached to each high-performance node.
         count: 1
-      gpuBasic:
+        # -- Other GPUs to try, in order. None for A100: decoder trainings need its memory.
+        fallbacks: []
+      gpuBasic: # training
         # -- Accelerator type for the basic GPU tier.
         gpuType: nvidia-l4
         # -- Machine shape for the basic GPU tier.
         machineType: g2-standard-8
         # -- GPUs attached to each basic node.
         count: 1
-      gpuLowPerformance:
+        # -- Other GPUs to try, in order, when no L4 is available.
+        fallbacks:
+          - gpuType: nvidia-tesla-t4
+            machineType: n1-standard-8
+      gpuLowPerformance: # evaluation
         # -- Accelerator type for the low-performance GPU tier.
         gpuType: nvidia-tesla-t4
         # -- Machine shape for the low-performance GPU tier.
         machineType: n1-standard-8
         # -- GPUs attached to each low-performance node.
         count: 1
+        # -- Other GPUs to try, in order, when no T4 is available.
+        fallbacks:
+          - gpuType: nvidia-l4
+            machineType: g2-standard-8
 
   # -- Affinity rules applied to all workloads.
   # affinity: {}
@@ -260,16 +280,19 @@ common:
   #     BATCH_POLLER_ENABLED: "true"
   #     LABEL_GENERATION_BATCH_MIN_RECORDS: "100"
   #     TRITON_URL: http://specificai-specificai-inference:8000
+  #     OUTBOUND_URL_ALLOWLIST: ""
+  #     MCP_ENABLED: "true"
+  #     SAAS_MODEL_ALLOWLIST: ""
 
-  # -- SSO configuration. Set method and the matching WEB_APP_* keys for that IDP. BOTH is Google+Azure only and never includes Okta.
+  # -- SSO configuration. Set method and the matching WEB_APP_* keys for that IDP. BOTH is Google+Azure only and never includes Okta; ALL is Google+Azure+Okta.
   optune_auth:
     # -- Enable SSO authentication.
     enabled: false
-    # -- SSO method. One of: NONE, GOOGLE, AZURE, OKTA, BOTH (case-insensitive — backend normalizes to uppercase). OKTA is a first-class Helm IDP: set method=OKTA and the web_app_okta_* keys. BOTH stays Google+Azure only.
+    # -- SSO method. One of: NONE, GOOGLE, AZURE, OKTA, BOTH, ALL (case-insensitive — backend normalizes to uppercase). OKTA is a first-class Helm IDP: set method=OKTA and the web_app_okta_* keys. BOTH stays Google+Azure only. ALL shows Google, Microsoft and Okta together and needs the web_app_google_*, web_app_azure_* and web_app_okta_* keys.
     # method: "NONE"
     # -- Frontend URL used as the OAuth redirect base.
     # frontend_url: ""
-    # -- Okta OIDC client ID. Empty by default; required only when method is OKTA.
+    # -- Okta OIDC client ID. Empty by default; required only when method is OKTA or ALL.
     # web_app_okta_client_id: ""
     # -- Okta OIDC redirect URI (https://<host>/api/auth/okta/callback on deployed installs).
     # web_app_okta_redirect_uri: ""
@@ -277,6 +300,8 @@ common:
     # web_app_okta_issuer: ""
     # web_app_google_client_id: ""
     # web_app_google_redirect_uri: ""
+    # -- Email domain allowed to finish SSO (backend AUTH_ALLOWED_DOMAIN). Empty does not restrict. Example: specific.ai.
+    # auth_allowed_domain: ""
     # web_app_azure_client_id: ""
     # web_app_azure_redirect_uri: ""
     # web_app_azure_tenant_id: ""
@@ -354,7 +379,10 @@ reloader:
 # repository URI renders with no scheme ("://<bucket>/deployed_models") and
 # Triton fails to start.
 specificai-inference:
-  enabled: true
+  # -- Per-model Triton is the default architecture (each deployed model gets its own Triton pod).
+  # Set enabled: true ONLY for Intel/single-node installs that cannot run per-model pods.
+  # All other installs (GCP, AWS, Azure, customer self-hosted) leave this false.
+  enabled: false
 
   # -- URI scheme of the Triton model repository in object storage: `s3` on AWS, `gs` on GCP. Azure reads the models from the mounted Blob container instead (`models.blob.enabled`).
   storageProvider: "gs"
@@ -388,6 +416,7 @@ specificai-vllm-inference:
 
   # model:
   #   gpuMemoryUtilization: 0.65
+  #   enableToolCalls: true
 
   # models:
   #   pvc:
@@ -536,7 +565,7 @@ mongodb:
 #     backoffLimit: 0
 #     cpuActiveDeadlineSeconds: 604800
 #     gpuActiveDeadlineSeconds: 259200
-#     ttlSecondsAfterFinished: 300
+#     ttlSecondsAfterFinished: 3600
 #   gpuEnv: {}
 #   resources:
 #     cpu:
@@ -548,8 +577,19 @@ mongodb:
 #         nvidia.com/gpu: 1
 #       requests:
 #         cpu: "2"
-#         memory: "4Gi"
+#         memory: "12Gi"
 #         nvidia.com/gpu: 1
+
+# Deployed models answer at https://<host>/<workspace-id>/models/<model-id>/...
+# through the inference gateway; with it off, that endpoint does not exist.
+# Its OpenTelemetry sidecar feeds a pipeline only the hosted service runs, so it
+# stays off.
+inference-gateway:
+  enabled: true
+  # replicaCount: 2
+
+  otelCollector:
+    enabled: false
 
 batch-poller:
   enabled: true
@@ -614,23 +654,29 @@ generation-fetcher:
 #       requests:
 #         cpu: "4"
 #         memory: "8Gi"
+#         ephemeral-storage: "10Gi"
+#       limits:
+#         ephemeral-storage: "10Gi"
 #     gpu:
 #       limits:
 #         nvidia.com/gpu: 1
 #       requests:
 #         cpu: "2"
-#         memory: "4Gi"
+#         memory: "16Gi"
 #         nvidia.com/gpu: 1
 #   job:
 #     activeDeadlineSeconds: 259200
 #     backoffLimit: 0
 #     cpuActiveDeadlineSeconds: 604800
 #     gpuActiveDeadlineSeconds: 259200
-#     ttlSecondsAfterFinished: 300
+#     ttlSecondsAfterFinished: 3600
 
 # frontend:
 #   fullstory:
 #     enabled: true
+#     mask: true
+#   assetArchive:
+#     enabled: false
 #   env:
 #     CUSTOMER_NAME: "internal"
 
@@ -639,4 +685,24 @@ generation-fetcher:
 #     backoffLimit: 0
 #     gpuActiveDeadlineSeconds: 259200
 #     cpuActiveDeadlineSeconds: 604800
-#     ttlSecondsAfterFinished: 300
+#     ttlSecondsAfterFinished: 3600
+#     memory:
+#       evaluation:
+#         bytesPerCharacter: 384
+#         maxMemory: ""
+#       training:
+#         bytesPerCharacter: 64
+#         maxMemory: ""
+#     maxMemory:
+#       gpu:
+#         highPerformance: ""
+#         basic: ""
+#         lowPerformance: ""
+#       cpu:
+#         highPerformance: ""
+#         basic: ""
+#         lowPerformance: ""
+#     watcher:
+#       enabled: true
+#       intervalSeconds: 60
+#       pendingWarnSeconds: 1800
