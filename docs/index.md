@@ -25,6 +25,8 @@ each chart-version release.
    [Registry access](registry-access.md). The Helm chart itself is public on GHCR and
    needs no credentials.
 3. Pick the [Helm values template](values/index.md) that matches your cluster
-   type and follow the [install guide](install.md).
+   type and follow the [install guide (GHCR)](install.md), or the
+   [install guide (ECR)](install-ecr.md) if SpecificAI has given your AWS
+   account access to its ECR registry.
 
 The [changelog](changelog.md) lists what each chart release contains.

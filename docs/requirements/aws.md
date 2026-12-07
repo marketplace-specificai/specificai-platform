@@ -250,6 +250,8 @@ that matches your cluster mode — `aws-auto-mode.values.yaml` or
 
 Then follow the [install guide](../install.md) to pull the chart — it is public
 on GitHub Container Registry and needs no credentials — install it with your
-values file and your Docker token, and verify the deployment. The chart version you install
+values file and your Docker token, and verify the deployment. If SpecificAI
+has given your AWS account access to its ECR registry, follow the
+[install guide (ECR)](../install-ecr.md) instead. The chart version you install
 determines the platform version; see the changelog for what each release
 contains.

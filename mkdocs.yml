@@ -70,7 +70,8 @@ nav:
       - Azure: requirements/azure.md
       - GCP: requirements/gcp.md
   - Registry access: registry-access.md
-  - Install guide: install.md
+  - Install guide (GHCR): install.md
+  - Install guide (ECR): install-ecr.md
   - Upgrade guide: upgrade.md
   - Helm values:
       - values/index.md

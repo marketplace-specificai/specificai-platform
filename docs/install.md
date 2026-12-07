@@ -1,4 +1,4 @@
-# SpecificAI Platform — Install guide
+# SpecificAI Platform — Install guide (GHCR)
 
 This page lists every command you run to go from provisioned infrastructure
 to a running platform, in order: pull the chart, fill in your values, add
@@ -19,7 +19,9 @@ You need:
 The Helm chart itself is public on GitHub Container Registry
 (`ghcr.io/marketplace-specificai/specificai-platform`) and needs no login.
 Chart versions before 4.13.0 are available on request from
-[SpecificAI support](support.md).
+[SpecificAI support](support.md). If SpecificAI has given your AWS account
+access to its Amazon ECR registry, you can pull the same chart from there
+instead: see the [install guide (ECR)](install-ecr.md).
 
 ## 1. Pull the chart
 

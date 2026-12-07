@@ -66,7 +66,8 @@ Hosted docs: <https://marketplace-specificai.github.io/specificai-platform/>
 | [Azure requirements](docs/requirements/azure.md) | Cloud prerequisites for AKS |
 | [GCP requirements](docs/requirements/gcp.md) | Cloud prerequisites for GKE |
 | [Registry access](docs/registry-access.md) | The one credential you receive: the Docker token for platform images |
-| [Install guide](docs/install.md) | Pull the chart, fill in values, install, verify, upgrade |
+| [Install guide (GHCR)](docs/install.md) | Pull the chart from public GHCR, fill in values, install, verify, upgrade |
+| [Install guide (ECR)](docs/install-ecr.md) | The same install with the chart pulled from SpecificAI's ECR registry, for AWS accounts SpecificAI has given access |
 | [Upgrade guide](docs/upgrade.md) | Upgrade procedure, per-version pre-upgrade checklist, rollback |
 | [Feature availability](docs/features.md) | Features by version and cloud (generated per release) |
 | [Support](docs/support.md) | How to reach the SpecificAI team |
@@ -76,7 +77,9 @@ Hosted docs: <https://marketplace-specificai.github.io/specificai-platform/>
 
 The Helm chart is public. It is published to GitHub Container Registry as
 [`oci://ghcr.io/marketplace-specificai/specificai-platform`](https://github.com/marketplace-specificai/specificai-platform/pkgs/container/specificai-platform)
-and pulls anonymously, with no registry login and no cloud credentials.
+and pulls anonymously, with no registry login and no cloud credentials. AWS
+accounts SpecificAI has given access can pull the same chart from SpecificAI's
+ECR registry instead, as the [install guide (ECR)](docs/install-ecr.md) shows.
 
 The platform's container images are not public. They are stored in
 SpecificAI's private Docker registry, and SpecificAI issues you a read-only
