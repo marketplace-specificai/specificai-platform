@@ -1,5 +1,16 @@
 # Changelog
 
+<div id="v4-16-2"></div>
+
+## 4.16.2 — 2026-12-09
+
+`classification` `data-preparation` `inference`
+
+- A newly deployed model now answers its first request. Before, the inference gateway could answer 404 "Model not found" for up to 30 seconds after the deploy finished. `inference`
+- The query files you download for a deployed model pass the task and project names with the model ID, so a query with tracing on is traced under its task, and names with quotes or backslashes stay valid code. `inference`
+- Rows you add with "Add without labels" stay on a classification task after its first training, ready to label. Before, the training's automatic train and benchmark split left them out of the task. `classification` `data-preparation`
+- A classification training with no labeled rows now fails with "Cannot execute training with current dataset, please check your dataset size and label distribution" instead of an internal error. `classification`
+
 <div id="v4-16-1"></div>
 
 ## 4.16.1 — 2026-12-06

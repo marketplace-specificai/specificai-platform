@@ -43,7 +43,7 @@ upgrade.
 
 ```bash
 helm pull oci://390402537632.dkr.ecr.us-west-2.amazonaws.com/specificai/specificai-platform \
-  --version 4.16.1
+  --version 4.16.2
 ```
 
 To inspect the chart before installing, render the downloaded file locally as
@@ -64,7 +64,7 @@ Any namespace works; the examples use `specificai`.
 ```bash
 helm upgrade --install specificai \
   oci://390402537632.dkr.ecr.us-west-2.amazonaws.com/specificai/specificai-platform \
-  --version 4.16.1 \
+  --version 4.16.2 \
   --namespace specificai --create-namespace \
   --values "${VALUES_FILE}" \
   --values secrets.values.yaml
