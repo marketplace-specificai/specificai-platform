@@ -105,6 +105,27 @@ global:
   # -- Extra labels added to all pods.
   # podLabels: {}
 
+  # -- AWS only, off by default: the Inference & Monitoring tab of deployed tasks (latency, request volume, predictions and recent payloads).
+  # The inference-gateway's OTel Collector sidecar sends every inference request to a Kinesis data stream, an enrichment Lambda writes them through Firehose to Glue Iceberg tables, and the backend queries those with Athena as `global.roleId`.
+  # The chart creates none of these AWS resources. Create them in `global.cloudRegion`, with their IAM roles and the Athena, Glue and S3 permissions that `global.roleId` needs, as the "Inference monitoring" section of the AWS requirements page describes:
+  # https://marketplace-specificai.github.io/specificai-platform/requirements/aws/#inference-monitoring
+  # Then set `enabled: true` and `gatewayRoleArn`, and keep `inference-gateway.enabled: true`. A name left empty or unset takes the default its description gives, derived from `global.runtimeEnv` (`local` when that is empty).
+  inferenceMonitoring:
+    # -- Turn inference monitoring on, once the AWS resources and IAM roles exist. Needs `inference-gateway.enabled: true` and `global.cloudRegion`; the render fails without them or on another cloud.
+    # On AWS the gateway's OTel Collector sidecar runs only while this is true, and it exits at startup when it cannot describe the stream, so a missing stream or gateway role keeps the gateway pod from becoming ready.
+    enabled: false
+    # -- Kinesis data stream, in `global.cloudRegion`, that the gateway's sidecar writes to. Empty uses `<runtimeEnv>_inference_events`: `local_inference_events` when `global.runtimeEnv` is empty.
+    # streamName: ""
+    # -- Glue database holding the `prompts` and `stats` Iceberg tables. Empty uses `inference_<runtimeEnv>` with each `-` replaced by `_`: `inference_local` when `global.runtimeEnv` is empty.
+    # database: ""
+    # -- Athena workgroup, on engine version 3, that the backend runs its queries in. Empty uses `<runtimeEnv>-inference`: `local-inference` when `global.runtimeEnv` is empty.
+    # athenaWorkgroup: ""
+    # -- S3 location for the Athena query results, as `s3://<bucket>/<prefix>/`. Empty uses the workgroup's own result location, so set it only for a workgroup that has none.
+    # athenaOutputLocation: ""
+    # -- ARN of the IAM role, `arn:aws:iam::<account-id>:role/<role-name>`, that the gateway's ServiceAccount (`<release>-inference-gateway`) assumes through IRSA to write to the stream. The chart sets it as that ServiceAccount's `eks.amazonaws.com/role-arn` annotation.
+    # Empty adds no annotation, for EKS Pod Identity or a role set in `inference-gateway.serviceAccount.annotations`.
+    # gatewayRoleArn: ""
+
   # ingress:
   #   createIngress: true
   #   createCertificateSecret: false
@@ -572,14 +593,13 @@ mongodb:
 
 # Deployed models answer at https://<host>/<workspace-id>/models/<model-id>/...
 # through the inference gateway; with it off, that endpoint does not exist.
-# Its OpenTelemetry sidecar feeds a pipeline only the hosted service runs, so it
-# stays off.
+# Keep it on for inference monitoring: global.inferenceMonitoring.enabled
+# needs it, because the gateway's OpenTelemetry sidecar, which runs only while
+# that switch is true, is what sends each request to the Kinesis stream.
 inference-gateway:
+  # -- Run the inference-gateway, which checks API keys and routes `/<workspace_id>/models/...` inference requests to the deployed models. `global.inferenceMonitoring` on AWS needs it.
   enabled: true
   # replicaCount: 2
-
-  otelCollector:
-    enabled: false
 
 batch-poller:
   enabled: true

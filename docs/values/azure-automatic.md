@@ -455,6 +455,7 @@ mongodb:
 # Its OpenTelemetry sidecar feeds a pipeline only the hosted service runs, so it
 # stays off.
 inference-gateway:
+  # -- Run the inference-gateway, which checks API keys and routes `/<workspace_id>/models/...` inference requests to the deployed models. `global.inferenceMonitoring` on AWS needs it.
   enabled: true
   # replicaCount: 2
 

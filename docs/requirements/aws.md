@@ -236,6 +236,420 @@ If you would rather run a managed broker, the platform also speaks Kafka. Set
 `KAFKA_SASL_MECHANISM: SCRAM-SHA-512`, `KAFKA_SECURITY_PROTOCOL: SASL_SSL`, and
 `KAFKA_ENV: cloud` are already correct. Only one broker is active at a time.
 
+### Inference monitoring
+
+**Optional.** The Inference & Monitoring tab of a deployed task shows its
+latency, throughput, request volume, input and output sizes, predictions, and
+recent request and response payloads. On AWS it needs the resources below in
+your account. Without them, leave `global.inferenceMonitoring.enabled` at
+`false`: the tab then shows no traffic and nothing else changes.
+
+The data flows like this, and never leaves your account:
+
+1. The inference gateway's OpenTelemetry Collector sidecar writes every
+   inference request to a Kinesis data stream, up to 25 requests per gzipped
+   record.
+2. An enrichment Lambda function reads the stream, adds token counts, labels
+   and confidence, and writes one row per request to each of two Firehose
+   streams.
+3. The Firehose streams write the rows to two Apache Iceberg tables in the
+   Glue Data Catalog, stored in an S3 bucket: `prompts` (the full request and
+   response payloads) and `stats` (metrics only).
+4. The platform's backend queries the tables with Athena.
+
+The chart creates none of these resources; it configures the gateway's
+sidecar and the backend to use them. The data is kept until you delete it.
+
+#### Names
+
+Create every resource in the cluster's region, `global.cloudRegion`. The
+chart derives three names from `global.runtimeEnv`, which is `local` when
+empty, as the values files leave it. Use those names, or set yours:
+
+| Resource | Name the chart expects | Value that overrides it |
+|---|---|---|
+| Kinesis data stream | `<runtimeEnv>_inference_events`, so `local_inference_events` | `global.inferenceMonitoring.streamName` |
+| Glue database | `inference_<runtimeEnv>` with each `-` as `_`, so `inference_local` | `global.inferenceMonitoring.database` |
+| Athena workgroup | `<runtimeEnv>-inference`, so `local-inference` | `global.inferenceMonitoring.athenaWorkgroup` |
+
+The names of the other resources are yours to choose.
+
+#### Resources
+
+**Kinesis data stream.** Provisioned mode with one shard, 24-hour retention,
+and server-side encryption with the AWS managed key `alias/aws/kinesis`. One
+shard accepts 1 MiB or 1,000 records per second, and each record carries up
+to 25 requests; add shards, or use on-demand mode, if your traffic needs
+more. With a customer managed key instead, the gateway role below also needs
+`kms:GenerateDataKey` on it and the enrichment function role `kms:Decrypt`.
+
+**SQS queue for failed batches.** The on-failure destination of the
+function's event source mapping, with 14-day retention and server-side
+encryption. Lambda sends it the shard and sequence numbers of a batch it gave
+up on, not the records, which stay on the stream for its retention period.
+
+**S3 bucket for the tables.** Block all public access, encrypt with SSE-S3,
+and set object ownership to bucket owner enforced. Do not add an expiration
+rule: expiring objects under an Iceberg table corrupts it, and the Glue table
+optimizers below remove old files safely. Leave versioning off as well, or the
+files the optimizers delete stay behind as noncurrent versions. A transition
+to Intelligent-Tiering is safe:
+
+```terraform
+rule {
+  id     = "intelligent-tiering"
+  status = "Enabled"
+  filter {}
+  transition {
+    days          = 0
+    storage_class = "INTELLIGENT_TIERING"
+  }
+  abort_incomplete_multipart_upload { days_after_initiation = 7 }
+}
+```
+
+**Glue database and tables.** Create the database (its name cannot contain
+`-`, which Iceberg's Glue catalog rejects), then create both tables with
+Athena DDL, run in the Athena workgroup below. Firehose writes only to Iceberg
+tables created through Iceberg's Glue catalog, as Athena does, so do not
+create them in the Glue console or API. Replace the database and bucket
+names, and keep every column name and type as shown: the enrichment function
+writes these columns and the platform queries them.
+
+```sql
+CREATE TABLE IF NOT EXISTS inference_local.prompts (
+  request_id string,
+  workspace_id string,
+  model_id string,
+  task_id string,
+  api_key_hint string,
+  start_time timestamp,
+  request_body string,
+  response_body string,
+  model_latency_ms double,
+  input_tokens bigint,
+  labels array<string>,
+  status string,
+  error_message string,
+  confidence double,
+  end_time timestamp,
+  e2e_latency_ms double,
+  model_version bigint
+)
+PARTITIONED BY (day(start_time))
+LOCATION 's3://<lake-bucket>/prompts/'
+TBLPROPERTIES ('table_type'='ICEBERG', 'format'='parquet', 'write_compression'='zstd')
+```
+
+```sql
+CREATE TABLE IF NOT EXISTS inference_local.stats (
+  request_id string,
+  workspace_id string,
+  model_id string,
+  task_id string,
+  api_key_hint string,
+  start_time timestamp,
+  model_latency_ms double,
+  input_tokens bigint,
+  labels array<string>,
+  status string,
+  confidence double,
+  e2e_latency_ms double,
+  model_version bigint,
+  output_tokens bigint
+)
+PARTITIONED BY (day(start_time))
+LOCATION 's3://<lake-bucket>/stats/'
+TBLPROPERTIES ('table_type'='ICEBERG', 'format'='parquet', 'write_compression'='zstd')
+```
+
+**Glue table optimizers.** Every Firehose write commits a new Iceberg
+snapshot and adds small files, so enable all three optimizers on both
+tables, run as the optimizer role below:
+
+| Optimizer | Recommended settings |
+|---|---|
+| Compaction | The default strategy |
+| Snapshot retention | Expire snapshots older than 1 day, keep at least 1, and delete expired files |
+| Orphan file deletion | Delete unreferenced files older than 3 days under the table's location |
+
+**Enrichment Lambda function.** Python 3.12 runtime, x86_64 architecture,
+handler `lambda_function.handler`, 512 MB of memory, and a 120-second
+timeout, with the package SpecificAI provides (see **Enrichment function
+package** below) and these environment variables:
+
+| Variable | Value |
+|---|---|
+| `PROMPTS_DELIVERY_STREAM` | Name of the Firehose stream for `prompts` |
+| `STATS_DELIVERY_STREAM` | Name of the Firehose stream for `stats` |
+| `TIKTOKEN_CACHE_DIR` | `/var/task/tiktoken_cache` |
+
+Create its log group, `/aws/lambda/<function-name>`, yourself, so the
+function's role needs no `logs:CreateLogGroup`.
+
+Give the function an event source mapping on the stream with these settings.
+The function reports the first record it could not write and stops there, so
+a retry starts at that record and the records after it are written once.
+
+| Setting | Value |
+|---|---|
+| Starting position | `TRIM_HORIZON` |
+| Batch size | 100 |
+| Parallelization factor | 1 |
+| Function response types | `ReportBatchItemFailures` |
+| Split batch on error | Yes |
+| Retry attempts | 3 |
+| Maximum age of record | 3600 seconds |
+| On-failure destination | The SQS queue above |
+
+**Two Firehose streams**, one for each table, with Direct PUT as the source
+and Apache Iceberg Tables as the destination:
+
+- catalog: your account's Glue Data Catalog,
+  `arn:aws:glue:<region>:<account-id>:catalog`;
+- destination table: the Glue database and `prompts` (or `stats`), append
+  only, with the S3 error output prefix `firehose-errors/prompts/` (or
+  `firehose-errors/stats/`);
+- buffer interval 0 seconds and buffer size 1 MiB, the minimums, so new
+  requests reach the tab quickly;
+- S3 backup of failed data only, to the table bucket with the same error
+  prefix;
+- CloudWatch error logging enabled. The Firehose role below can only put log
+  events, so the log group and log stream must already exist: the console
+  creates them for you, and with the API or Terraform create them yourself,
+  for example the log group `/aws/kinesisfirehose/<stream-name>` with the log
+  stream `DestinationDelivery`.
+
+**Athena workgroup.** Athena engine version 3, because the platform's queries
+are Trino SQL, with a query result location in a bucket of your choice,
+results encrypted with SSE-S3, and the workgroup's settings overriding
+client-side settings. A result bucket that expires objects after a few days
+keeps it small. A per-query data usage limit stops a runaway query; 10 GiB is
+ample. If the workgroup has no result location of its own, set
+`global.inferenceMonitoring.athenaOutputLocation` to an
+`s3://<bucket>/<prefix>/` location instead.
+
+#### IAM
+
+The policies below list every action each identity performs, in the same
+form as the object storage policy above. They assume the Glue Data Catalog's default
+IAM-only access; if Lake Formation governs your catalog, also grant these
+roles access to the database and tables there.
+
+**Gateway role.** A new IAM role for the inference gateway's Kubernetes
+service account, `<release>-inference-gateway`. Its trust policy allows
+`sts:AssumeRoleWithWebIdentity` through your cluster's OIDC provider, with
+`aud` equal to `sts.amazonaws.com` and, with the release name `specificai`
+from the install guide, this `sub` value:
+
+- `system:serviceaccount:<namespace>:specificai-inference-gateway`
+
+Pass its ARN as `global.inferenceMonitoring.gatewayRoleArn`; the chart adds it
+to the service account as the `eks.amazonaws.com/role-arn` annotation. The
+collector calls `kinesis:DescribeStream` when it starts and exits if the call
+fails, so a missing stream or permission keeps the gateway pod from becoming
+ready.
+
+```terraform
+actions = [
+  "kinesis:DescribeStream",
+  "kinesis:DescribeStreamSummary",
+  "kinesis:ListShards",
+  "kinesis:PutRecord",
+  "kinesis:PutRecords"
+]
+resources = ["arn:aws:kinesis:<region>:<account-id>:stream/<stream-name>"]
+```
+
+**Enrichment function role.** Trusted by `lambda.amazonaws.com`.
+
+```terraform
+actions = [
+  "kinesis:DescribeStream",
+  "kinesis:DescribeStreamSummary",
+  "kinesis:GetRecords",
+  "kinesis:GetShardIterator",
+  "kinesis:ListShards",
+  "kinesis:SubscribeToShard"
+]
+resources = ["arn:aws:kinesis:<region>:<account-id>:stream/<stream-name>"]
+
+actions   = ["firehose:PutRecordBatch"]
+resources = [
+  "arn:aws:firehose:<region>:<account-id>:deliverystream/<prompts-stream>",
+  "arn:aws:firehose:<region>:<account-id>:deliverystream/<stats-stream>"
+]
+
+actions   = ["sqs:SendMessage"]
+resources = ["arn:aws:sqs:<region>:<account-id>:<failure-queue>"]
+
+actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+resources = ["arn:aws:logs:<region>:<account-id>:log-group:/aws/lambda/<function-name>:*"]
+```
+
+**Firehose role.** Trusted by `firehose.amazonaws.com`, on the condition that
+`sts:ExternalId` equals your account ID. Both Firehose streams use it, for the
+destination and for the S3 backup.
+
+```terraform
+actions   = ["glue:GetDatabase", "glue:GetTable", "glue:UpdateTable"]
+resources = [
+  "arn:aws:glue:<region>:<account-id>:catalog",
+  "arn:aws:glue:<region>:<account-id>:database/<database>",
+  "arn:aws:glue:<region>:<account-id>:table/<database>/*"
+]
+
+actions   = ["s3:AbortMultipartUpload", "s3:DeleteObject", "s3:GetObject", "s3:PutObject"]
+resources = ["arn:aws:s3:::<lake-bucket>/*"]
+
+actions   = ["s3:GetBucketLocation", "s3:ListBucket", "s3:ListBucketMultipartUploads"]
+resources = ["arn:aws:s3:::<lake-bucket>"]
+
+actions   = ["logs:PutLogEvents"]
+resources = ["arn:aws:logs:<region>:<account-id>:log-group:<firehose-log-group>:*"]
+```
+
+**Table optimizer role.** Trusted by `glue.amazonaws.com`. The three
+optimizers write their logs under `/aws-glue/iceberg-*`.
+
+```terraform
+actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+resources = ["arn:aws:s3:::<lake-bucket>/*"]
+
+actions   = ["s3:ListBucket"]
+resources = ["arn:aws:s3:::<lake-bucket>"]
+
+actions   = ["glue:GetTable", "glue:UpdateTable"]
+resources = [
+  "arn:aws:glue:<region>:<account-id>:catalog",
+  "arn:aws:glue:<region>:<account-id>:database/<database>",
+  "arn:aws:glue:<region>:<account-id>:table/<database>/*"
+]
+
+actions   = ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"]
+resources = [
+  "arn:aws:logs:<region>:<account-id>:log-group:/aws-glue/iceberg-compaction/logs:*",
+  "arn:aws:logs:<region>:<account-id>:log-group:/aws-glue/iceberg-retention/logs:*",
+  "arn:aws:logs:<region>:<account-id>:log-group:/aws-glue/iceberg-orphan-file-deletion/logs:*"
+]
+
+# With the condition iam:PassedToService = glue.amazonaws.com
+actions   = ["iam:PassRole"]
+resources = ["<this role's ARN>"]
+```
+
+**Platform role.** The backend queries the tables as the platform's own
+identity: the `global.roleId` role, or the node role or EKS Pod Identity
+association when that is empty. Add:
+
+```terraform
+actions = [
+  "athena:StartQueryExecution",
+  "athena:GetQueryExecution",
+  "athena:GetQueryResults",
+  "athena:StopQueryExecution",
+  "athena:GetWorkGroup"
+]
+resources = ["arn:aws:athena:<region>:<account-id>:workgroup/<workgroup>"]
+
+actions   = ["glue:GetDatabase", "glue:GetTable", "glue:GetTables"]
+resources = [
+  "arn:aws:glue:<region>:<account-id>:catalog",
+  "arn:aws:glue:<region>:<account-id>:database/<database>",
+  "arn:aws:glue:<region>:<account-id>:table/<database>/*"
+]
+
+actions   = ["s3:GetObject"]
+resources = ["arn:aws:s3:::<lake-bucket>/*"]
+
+actions   = ["s3:GetBucketLocation", "s3:ListBucket"]
+resources = ["arn:aws:s3:::<lake-bucket>", "arn:aws:s3:::<results-bucket>"]
+
+actions   = ["s3:ListBucketMultipartUploads"]
+resources = ["arn:aws:s3:::<results-bucket>"]
+
+actions   = ["s3:AbortMultipartUpload", "s3:GetObject", "s3:ListMultipartUploadParts", "s3:PutObject"]
+resources = ["arn:aws:s3:::<results-bucket>/*"]
+```
+
+#### Enrichment function package
+
+The enrichment function's code is not published yet. Ask
+[SpecificAI support](../support.md) for the package: a zip for the Python 3.12
+x86_64 runtime with its dependencies and tokenizer data included, ready to
+upload as the function's code.
+
+#### Values
+
+The AWS values files already carry the `global.inferenceMonitoring` block,
+with `enabled: false`, the other keys commented out and every key described,
+and they set `inference-gateway.enabled: true`. Once the resources and roles
+above exist, set `enabled` to `true` and uncomment `gatewayRoleArn` with the
+gateway role's ARN, keeping `global.cloudRegion` set as the values files
+require:
+
+```yaml
+global:
+  inferenceMonitoring:
+    enabled: true
+    gatewayRoleArn: "arn:aws:iam::<account-id>:role/<gateway-role>"
+    # Only when your names differ from the ones above:
+    # streamName: ""
+    # database: ""
+    # athenaWorkgroup: ""
+    # Only for a workgroup without its own result location:
+    # athenaOutputLocation: "s3://<bucket>/<prefix>/"
+
+inference-gateway:
+  enabled: true
+```
+
+The chart refuses to render with `enabled: true` when `inference-gateway.enabled`
+is not `true`, when `global.cloudRegion` is empty, or on a cloud other than
+AWS. Requests made before the upgrade are not recorded.
+
+#### Verify
+
+After the upgrade, each gateway pod runs two ready containers,
+`inference-gateway` and `otel-collector`:
+
+```bash
+kubectl get pods -n <namespace> -l app.kubernetes.io/name=inference-gateway
+```
+
+Send a request to one of your deployed models. Its row usually reaches the
+tables within a minute; check with this query in the Athena workgroup, using
+your database name:
+
+```sql
+SELECT start_time, model_id, status, model_latency_ms, input_tokens, output_tokens
+FROM inference_local.stats
+ORDER BY start_time DESC
+LIMIT 10
+```
+
+The request then shows on its task's Inference & Monitoring tab, which
+refreshes every minute, with its payloads under Recent Payloads.
+
+If no row appears, look at the `otel-collector` container's logs, the
+enrichment function's log group and `Errors` metric, the SQS queue for failed
+batches, objects under `firehose-errors/` in the table bucket, and the
+Firehose streams' log groups. If the rows are there but the tab shows no
+traffic, the platform's backend logs the warning "Inference monitoring query
+failed" with Athena's error, usually a permission the platform role lacks.
+
+#### Turning it off
+
+Set `global.inferenceMonitoring.enabled` back to `false` and upgrade. The
+gateway runs without its sidecar, the tab shows no traffic, and requests made
+while it is off are never recorded. The tables keep the data they hold.
+
+Turn it off before you delete the Kinesis stream or the gateway role: a
+gateway that cannot describe its stream does not become ready the next time
+it starts. A provisioned shard is billed by the hour whether or not requests
+flow, so delete the stream once you no longer need it. To remove the recorded
+data, empty and delete the table bucket.
+
 --8<-- "_snippets/required-values-aws.md"
 
 --8<-- "_snippets/secrets.md"

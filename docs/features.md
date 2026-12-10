@@ -2,7 +2,7 @@
 
 The platform's features, the chart version each first shipped in,
 and its cloud availability — generated from the release catalog for
-platform version **4.16.2**.
+platform version **4.17.0**.
 
 **Clouds** reads as follows:
 
@@ -30,6 +30,7 @@ Since **3.9.1** · Clouds: **All clouds**
 | ↳ Trajectory generation for agentic datasets | 4.14.0 | On request |
 | Agentic evaluation (ADK harness + trajectory metrics) | 4.14.0 | Partial |
 | ↳ Agentic Metrics section, trajectory samples and agentic SDK / MCP flow | 4.16.0 | Partial |
+| ↳ Agentic harness in the SDKs (run a trained agent with your own tools) | 4.17.0 | On request |
 | Evaluation output cleanup ("When evaluating") | 4.11.0 | On request |
 | Subtasks | 3.9.1 | All clouds |
 | ↳ Smart stratification for multi-task datasets | 3.9.1 | All clouds |
@@ -88,6 +89,7 @@ Since **3.9.1** · Clouds: **All clouds**
 | Deploy summarization and content generation on vLLM | 4.16.0 | On request |
 | Model export after training | 3.9.1 | All clouds |
 | Inference tracing (SDK request and response) | 3.9.1 | All clouds |
+| Inference monitoring (Inference & Monitoring tab) | 4.15.0 | Partial |
 
 ## Model providers
 
