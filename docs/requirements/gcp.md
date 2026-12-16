@@ -284,6 +284,22 @@ not allowed, these permissions are enough: `aiplatform.models.list`,
 `aiplatform.models.get`, `aiplatform.endpoints.predict`, and
 `aiplatform.endpoints.get`.
 
+**Instance pricing.** The platform calculates the cost of each training and
+evaluation job from the on-demand price of the machine it ran on, which it
+reads from the Cloud Billing Catalog API. Enable the Cloud Billing API
+(`cloudbilling.googleapis.com`) in the project that owns the service account
+in `global.roleId`:
+
+```bash
+gcloud services enable cloudbilling.googleapis.com \
+  --project <your-service-account-project>
+```
+
+The service account needs no IAM role for this, and no access to your billing
+account: the catalog holds public Google Cloud list prices only. While the API
+is disabled, the pricing request fails with `HTTP Error 403: Forbidden`; jobs
+still succeed but their cost is not recorded.
+
 The Triton pods use the platform's Google Cloud service account by default.
 To give them a dedicated, read-only inference service account on the same
 bucket instead, pass the account's email as

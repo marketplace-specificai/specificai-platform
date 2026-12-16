@@ -209,6 +209,21 @@ actions   = ["s3:ListBucket"]
 resources = ["arn:aws:s3:::<your-bucket>"]
 ```
 
+**Instance pricing.** The platform calculates the cost of each training and
+evaluation job from the on-demand price of the instance it ran on, which it
+reads from the AWS Price List API. Attach this statement to the same role the
+platform's own pods run with. The Price List API does not support
+resource-level permissions, so the resource must be `*`.
+
+```terraform
+actions   = ["pricing:GetProducts"]
+resources = ["*"]
+```
+
+The permission gives read access to public AWS list prices only, not to your
+bill or your usage. Without it, jobs still succeed but their cost is not
+recorded.
+
 ### Database
 
 The platform stores its operational data in a MongoDB-compatible database.

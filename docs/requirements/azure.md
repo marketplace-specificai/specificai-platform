@@ -200,6 +200,13 @@ option on the backend models volume so the backend process (uid 1000) can
 read it; keep an equivalent option if you manage that PersistentVolume
 yourself.
 
+**Instance pricing.** The platform calculates the cost of each training and
+evaluation job from the pay-as-you-go price of the virtual machine it ran on,
+which it reads from the public Azure Retail Prices API. That API needs no
+authentication, so there is no role to assign; the cluster only needs outbound
+HTTPS access to `prices.azure.com`. Without it, jobs still succeed but their
+cost is not recorded.
+
 ### Database
 
 The platform stores its operational data in a MongoDB-compatible database.
