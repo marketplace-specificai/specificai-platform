@@ -123,8 +123,8 @@ extra_css:
   - stylesheets/extra.css
 
 extra:
-  latest_release: "4.17.0"
-  latest_release_anchor: "4170-2026-12-10"
+  latest_release: "4.18.0"
+  latest_release_anchor: "4180-2026-12-30"
   generator: false
   social:
     - icon: fontawesome/brands/github

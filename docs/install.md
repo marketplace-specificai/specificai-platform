@@ -27,7 +27,7 @@ instead: see the [install guide (ECR)](install-ecr.md).
 
 ```bash
 helm pull oci://ghcr.io/marketplace-specificai/specificai-platform \
-  --version 4.17.0
+  --version 4.18.0
 ```
 
 Optionally, render the chart locally to inspect it before installing. This
@@ -35,7 +35,7 @@ touches no cluster:
 
 ```bash
 helm template specificai \
-  specificai-platform-4.17.0.tgz \
+  specificai-platform-4.18.0.tgz \
   --set global.cloudProvider=gcp \
   --set global.roleId=platform@example-project.iam.gserviceaccount.com \
   --set global.bucketName=example-bucket \
@@ -125,10 +125,11 @@ Any namespace works; the examples use `specificai`.
 ```bash
 helm upgrade --install specificai \
   oci://ghcr.io/marketplace-specificai/specificai-platform \
-  --version 4.17.0 \
+  --version 4.18.0 \
   --namespace specificai --create-namespace \
   --values "${VALUES_FILE}" \
-  --values secrets.values.yaml
+  --values secrets.values.yaml \
+  --timeout 30m
 ```
 
 The chart runs RabbitMQ inside the cluster by default, so there is no managed
@@ -187,7 +188,8 @@ helm upgrade --install specificai \
   --version <NEW_CHART_VERSION> \
   --namespace specificai \
   --values "${VALUES_FILE}" \
-  --values secrets.values.yaml
+  --values secrets.values.yaml \
+  --timeout 30m
 ```
 
 If SpecificAI sent you a new Docker token with the new version, regenerate
@@ -205,7 +207,7 @@ at the root of the public repository. Download it, then verify:
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/marketplace-specificai/specificai-platform/main/cosign.pub
 cosign verify --key cosign.pub \
-  ghcr.io/marketplace-specificai/specificai-platform:4.17.0
+  ghcr.io/marketplace-specificai/specificai-platform:4.18.0
 ```
 
 A failure means the artifact is not one SpecificAI released; do not install
@@ -215,7 +217,15 @@ it and contact `devops@specific.ai`.
 
 ```bash
 helm uninstall specificai --namespace specificai
+kubectl delete job/specificai-backend-migrator \
+  configmap/specificai-env-migrator configmap/specificai-auth-config-migrator \
+  secret/specificai-secrets-migrator secret/specificai-auth-secret-migrator \
+  secret/docker-ro-creds-migrator \
+  --namespace specificai --ignore-not-found
 ```
+
+Helm does not delete the objects its hooks created. The second command removes
+the database migration Job and its copies of your settings and credentials.
 
 The data in your object storage and database is customer-owned infrastructure
 and is not touched.

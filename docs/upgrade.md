@@ -106,7 +106,8 @@ helm upgrade --install specificai \
   --version <TARGET_VERSION> \
   --namespace specificai \
   --values your-values.yaml \
-  --values secrets.values.yaml
+  --values secrets.values.yaml \
+  --timeout 30m
 ```
 
 Keys set live in the example are needed on every install; commented ones only
@@ -195,7 +196,9 @@ one.
 
 ## Upgrade
 
-The upgrade is the install command with the new `--version`:
+The upgrade is the install command with the new `--version`. Helm first runs a
+database migration Job, `specificai-backend-migrator`, and waits for it, so keep
+`--timeout 30m` (Helm's default is 5 minutes):
 
 ```bash
 helm upgrade --install specificai \
@@ -203,7 +206,15 @@ helm upgrade --install specificai \
   --version <TARGET_VERSION> \
   --namespace specificai \
   --values your-values.yaml \
-  --values secrets.values.yaml
+  --values secrets.values.yaml \
+  --timeout 30m
+```
+
+If the migration Job fails, the upgrade stops there and the previous version
+keeps serving. Read its log, then run the same command again:
+
+```bash
+kubectl logs job/specificai-backend-migrator --namespace specificai
 ```
 
 ## Verify the rollout

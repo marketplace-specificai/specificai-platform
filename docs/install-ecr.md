@@ -43,7 +43,7 @@ upgrade.
 
 ```bash
 helm pull oci://390402537632.dkr.ecr.us-west-2.amazonaws.com/specificai/specificai-platform \
-  --version 4.17.0
+  --version 4.18.0
 ```
 
 To inspect the chart before installing, render the downloaded file locally as
@@ -64,10 +64,11 @@ Any namespace works; the examples use `specificai`.
 ```bash
 helm upgrade --install specificai \
   oci://390402537632.dkr.ecr.us-west-2.amazonaws.com/specificai/specificai-platform \
-  --version 4.17.0 \
+  --version 4.18.0 \
   --namespace specificai --create-namespace \
   --values "${VALUES_FILE}" \
-  --values secrets.values.yaml
+  --values secrets.values.yaml \
+  --timeout 30m
 ```
 
 ## 5. Verify
@@ -87,7 +88,8 @@ helm upgrade --install specificai \
   --version <NEW_CHART_VERSION> \
   --namespace specificai \
   --values "${VALUES_FILE}" \
-  --values secrets.values.yaml
+  --values secrets.values.yaml \
+  --timeout 30m
 ```
 
 If SpecificAI sent you a new Docker token with the new version, regenerate
@@ -101,7 +103,15 @@ one, see the [install guide (GHCR)](install.md#optional-verify-the-chart-signatu
 
 ```bash
 helm uninstall specificai --namespace specificai
+kubectl delete job/specificai-backend-migrator \
+  configmap/specificai-env-migrator configmap/specificai-auth-config-migrator \
+  secret/specificai-secrets-migrator secret/specificai-auth-secret-migrator \
+  secret/docker-ro-creds-migrator \
+  --namespace specificai --ignore-not-found
 ```
+
+Helm does not delete the objects its hooks created. The second command removes
+the database migration Job and its copies of your settings and credentials.
 
 The data in your object storage and database is customer-owned infrastructure
 and is not touched.

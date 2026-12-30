@@ -625,7 +625,7 @@ AWS. Requests made before the upgrade are not recorded.
 
 #### Verify
 
-After the upgrade, each gateway pod runs two ready containers,
+After the upgrade, each gateway pod runs three ready containers, `envoy`,
 `inference-gateway` and `otel-collector`:
 
 ```bash

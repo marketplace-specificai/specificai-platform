@@ -55,9 +55,12 @@ public and needs no credential.
   It is required whenever single sign-on is on: the backend refuses to start
   without it. Changing it logs every user out.
 - `SECRETS_ENCRYPTION_KEY` encrypts the Hugging Face tokens users save. Like
-  `SESSION_SECRET`, the chart generates it and keeps it across upgrades, so
-  you only supply it when you create this Secret yourself: any long random
-  string works, for example `openssl rand -hex 32`. Without it the platform
+  `SESSION_SECRET`, the chart generates it and `helm upgrade` keeps it, so you
+  only supply it when you create this Secret yourself or when a tool renders
+  the chart without cluster access (`helm template`, Argo CD), which would
+  generate a new key each time: any long random string works, for example
+  `openssl rand -hex 32`. On an existing install, keep the key already in the
+  Secret. Without it the platform
   derives the key from `SESSION_SECRET`, and changing `SESSION_SECRET` then
   makes every saved token unreadable. To rotate the key, put the new one first
   and keep the old one after a comma until every user has saved their token

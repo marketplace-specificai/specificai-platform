@@ -2,7 +2,7 @@
 
 The platform's features, the chart version each first shipped in,
 and its cloud availability — generated from the release catalog for
-platform version **4.17.0**.
+platform version **4.18.0**.
 
 **Clouds** reads as follows:
 
@@ -28,6 +28,7 @@ Since **3.9.1** · Clouds: **All clouds**
 | ↳ Base model selection for classification and NER | 4.14.0 | On request |
 | Agentic task (Autonomy Level 2-4) | 4.14.0 | On request |
 | ↳ Trajectory generation for agentic datasets | 4.14.0 | On request |
+| ↳ Agent Capabilities tab (tools, unpublished changes, test calls) | 4.18.0 | On request |
 | Agentic evaluation (ADK harness + trajectory metrics) | 4.14.0 | Partial |
 | ↳ Agentic Metrics section, trajectory samples and agentic SDK / MCP flow | 4.16.0 | Partial |
 | ↳ Agentic harness in the SDKs (run a trained agent with your own tools) | 4.17.0 | On request |
@@ -48,6 +49,7 @@ Since **3.9.1** · Clouds: **All clouds**
 | ↳ Encoder evaluation GPUs | 3.9.1 | All clouds |
 | ↳ Decoder evaluation GPUs | 3.9.1 | All clouds |
 | Re-evaluation after data changes | 3.9.1 | All clouds |
+| Continue finetuning | 4.18.0 | Partial |
 | Serving-performance evaluation | 4.1.2 | Partial |
 | Versions Diff modal | 4.1.1 | All clouds |
 
@@ -64,6 +66,7 @@ Since **3.9.1** · Clouds: **All clouds**
 | Hugging Face connection (per-user, encrypted token) | 4.16.0 | Partial |
 | Export to Hugging Face | 4.16.0 | Partial |
 | Manual upload (CSV, JSON, JSONL, Parquet) | 3.9.1 | All clouds |
+| Upload preview insights | 4.18.0 | All clouds |
 | Link existing datasets across tasks | 3.9.1 | All clouds |
 | Task data export | 3.9.1 | All clouds |
 | Task samples archiving | 3.9.1 | All clouds |
@@ -172,5 +175,6 @@ Since **4.14.0** · Clouds: **Partial**
 | Feature | Since | Clouds |
 |---|---|---|
 | Discover Workspaces page and join requests | 4.15.0 | Partial |
+| Company-email onboarding (domain-named workspace) and the Discover Workspaces modal | 4.17.0 | On request |
 | Settings -> Workspace tab (logo, name, owner Danger Zone) | 4.14.0 | Partial |
 | Settings -> Profile tab and self-service account deletion | 4.15.0 | On request |
