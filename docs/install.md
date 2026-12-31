@@ -27,7 +27,7 @@ instead: see the [install guide (ECR)](install-ecr.md).
 
 ```bash
 helm pull oci://ghcr.io/marketplace-specificai/specificai-platform \
-  --version 4.18.0
+  --version 4.18.1
 ```
 
 Optionally, render the chart locally to inspect it before installing. This
@@ -35,7 +35,7 @@ touches no cluster:
 
 ```bash
 helm template specificai \
-  specificai-platform-4.18.0.tgz \
+  specificai-platform-4.18.1.tgz \
   --set global.cloudProvider=gcp \
   --set global.roleId=platform@example-project.iam.gserviceaccount.com \
   --set global.bucketName=example-bucket \
@@ -125,7 +125,7 @@ Any namespace works; the examples use `specificai`.
 ```bash
 helm upgrade --install specificai \
   oci://ghcr.io/marketplace-specificai/specificai-platform \
-  --version 4.18.0 \
+  --version 4.18.1 \
   --namespace specificai --create-namespace \
   --values "${VALUES_FILE}" \
   --values secrets.values.yaml \
@@ -207,7 +207,7 @@ at the root of the public repository. Download it, then verify:
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/marketplace-specificai/specificai-platform/main/cosign.pub
 cosign verify --key cosign.pub \
-  ghcr.io/marketplace-specificai/specificai-platform:4.18.0
+  ghcr.io/marketplace-specificai/specificai-platform:4.18.1
 ```
 
 A failure means the artifact is not one SpecificAI released; do not install

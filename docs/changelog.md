@@ -1,5 +1,13 @@
 # Changelog
 
+<div id="v4-18-1"></div>
+
+## 4.18.1 — 2026-12-31
+
+`data-preparation` `ui`
+
+- Fixed: a dataset or benchmark added to a task while its training was organizing the data stays on the task. A training started without a benchmark replaces its files with a train part and a benchmark part when it finishes organizing them, and that step used to drop any file added in the meantime: the file left Data Overview and the record count fell back. The file is now kept next to the two parts and is used from the next training. Data Overview also shows the two parts as soon as they exist, without a page reload. It used to keep the replaced file with a size of "0 B" and an empty benchmark box for up to a few minutes. A file that finishes being added to a task shows a loading indicator in place of its size and of the example count until both are read again. For a moment they used to show "0 B" or a part of the size, and the count without the file. The example count no longer shows 0 for an instant when Data Overview opens. Data Overview opened while a file is still being added from another browser tab or by another user shows a loading indicator for that file and for the example count, and fills them in by itself when the file is complete. It used to show "0 B" or a part of the size, and a part of the count. A file removed from a task takes its examples with it at once: the count shows a loading indicator until it is read again, and a side left without files shows its upload card right away. The count with the removed file used to stay for a moment. `data-preparation` `ui`
+
 <div id="v4-18-0"></div>
 
 ## 4.18.0 — 2026-12-30
