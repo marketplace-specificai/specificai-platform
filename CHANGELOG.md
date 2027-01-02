@@ -1,5 +1,14 @@
 # Changelog
 
+<div id="v4-18-3"></div>
+
+## 4.18.3 — 2027-01-02
+
+`data-preparation`
+
+- Fixed an error that could stop the review step of Improve & Retrain from loading for some tasks. `data-preparation`
+- No customer-facing changes.
+
 <div id="v4-18-1"></div>
 
 ## 4.18.1 — 2026-12-31

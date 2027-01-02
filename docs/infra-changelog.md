@@ -7,6 +7,12 @@ skip versions, apply every entry between your current version and the target,
 oldest first. The [changelog](changelog.md) lists everything else each version
 changes.
 
+<div id="v4-18-3"></div>
+
+## 4.18.3 — 2027-01-02
+
+No infrastructure change.
+
 <div id="v4-18-1"></div>
 
 ## 4.18.1 — 2026-12-31
