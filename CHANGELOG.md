@@ -1,5 +1,13 @@
 # Changelog
 
+<div id="v4-18-4"></div>
+
+## 4.18.4 — 2027-01-02
+
+`infrastructure`
+
+- Fixed a false Pub/Sub "Resource not found" error that the backend could log while it was shutting down, for example during an upgrade. `infrastructure`
+
 <div id="v4-18-3"></div>
 
 ## 4.18.3 — 2027-01-02
